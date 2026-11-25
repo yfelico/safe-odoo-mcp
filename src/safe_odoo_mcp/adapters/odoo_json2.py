@@ -1,6 +1,8 @@
 """ERPGateway implementation over Odoo's JSON-2 API (``POST /json/2/<model>/<method>``)."""
 
+import html
 import logging
+from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Self, cast
 
@@ -8,6 +10,7 @@ import httpx
 
 from safe_odoo_mcp.config import Settings
 from safe_odoo_mcp.domain.models import (
+    DraftQuotation,
     ERPAuthenticationError,
     ERPError,
     ERPNotFoundError,
@@ -18,6 +21,7 @@ from safe_odoo_mcp.domain.models import (
     OverdueInvoice,
     Partner,
     Product,
+    QuotationLine,
     SaleOrderDetail,
     SaleOrderLine,
     SalesGroup,
@@ -67,6 +71,7 @@ ORDER_TOTAL = "amount_untaxed:sum"
 LINE_TOTAL = "price_subtotal:sum"
 COUNT = "__count"
 DISTINCT_ORDERS = "order_id:count_distinct"
+ORIGIN_PREFIX = "mcp:"  # marks quotations created through this server
 MANY2ONE_LENGTH = 2  # Odoo many2one values are [id, display_name]
 
 type Record = dict[str, object]
@@ -272,6 +277,119 @@ class OdooJson2Gateway:
             lines=tuple(_sale_order_line(row) for row in lines),
         )
 
+    def get_partner(self, partner_id: int) -> Partner | None:
+        rows = _records(
+            self._call(
+                PARTNER_MODEL,
+                "search_read",
+                domain=[["id", "=", partner_id]],
+                fields=PARTNER_FIELDS,
+                limit=1,
+            )
+        )
+        return _partner(rows[0]) if rows else None
+
+    def get_products(self, product_ids: Sequence[int]) -> list[Product]:
+        rows = self._call(
+            PRODUCT_MODEL,
+            "search_read",
+            domain=[["id", "in", list(product_ids)], ["sale_ok", "=", True]],
+            fields=PRODUCT_FIELDS,
+        )
+        return [_product(row) for row in _records(rows)]
+
+    def current_user(self) -> str:
+        context = self._call("res.users", "context_get")
+        uid = context.get("uid") if isinstance(context, dict) else None
+        if isinstance(uid, bool) or not isinstance(uid, int):
+            raise ERPError("Odoo did not report the current user")
+        rows = _records(
+            self._call(
+                "res.users", "search_read", domain=[["id", "=", uid]], fields=["name"], limit=1
+            )
+        )
+        if not rows:
+            raise ERPError("Odoo did not return the current user")
+        return _str(rows[0], "name")
+
+    def find_quotation_by_key(self, idempotency_key: str) -> DraftQuotation | None:
+        # The key lives in "origin" (Source Document): there is no custom field to use.
+        rows = _records(
+            self._call(
+                SALE_ORDER_MODEL,
+                "search_read",
+                domain=[["origin", "=", f"{ORIGIN_PREFIX}{idempotency_key}"]],
+                fields=SALE_ORDER_FIELDS,
+                limit=1,
+            )
+        )
+        return _quotation(rows[0], created=False, attributed=True) if rows else None
+
+    def create_draft_quotation(
+        self,
+        partner_id: int,
+        lines: Sequence[QuotationLine],
+        idempotency_key: str,
+        attribution: str,
+    ) -> DraftQuotation:
+        existing = self.find_quotation_by_key(idempotency_key)
+        if existing is not None:
+            return existing
+        if self.get_partner(partner_id) is None:
+            raise ERPNotFoundError("Partner not found")
+        found = {p.id for p in self.get_products([line.product_id for line in lines])}
+        if any(line.product_id not in found for line in lines):
+            raise ERPNotFoundError("Product not found")
+
+        # Not retried on failure: a retry could not tell whether the first call got through.
+        created = self._call(
+            SALE_ORDER_MODEL,
+            "create",
+            vals_list=[
+                {
+                    "partner_id": partner_id,
+                    "origin": f"{ORIGIN_PREFIX}{idempotency_key}",
+                    "order_line": [
+                        [0, 0, {"product_id": line.product_id, "product_uom_qty": line.quantity}]
+                        for line in lines
+                    ],
+                }
+            ],
+        )
+        if not (isinstance(created, list) and len(created) == 1 and isinstance(created[0], int)):
+            raise ERPError("Odoo did not return the new quotation id")
+        order_id = created[0]
+
+        attributed = self._post_note(order_id, attribution)
+        rows = _records(
+            self._call(
+                SALE_ORDER_MODEL,
+                "search_read",
+                domain=[["id", "=", order_id]],
+                fields=SALE_ORDER_FIELDS,
+                limit=1,
+            )
+        )
+        if not rows:
+            raise ERPError("Odoo did not return the new quotation")
+        return _quotation(rows[0], created=True, attributed=attributed)
+
+    def _post_note(self, order_id: int, text: str) -> bool:
+        """Internal chatter note. The draft already exists, so failure is reported, not raised."""
+        try:
+            self._call(
+                SALE_ORDER_MODEL,
+                "message_post",
+                ids=[order_id],
+                body=html.escape(text),
+                message_type="comment",
+                subtype_xmlid="mail.mt_note",
+            )
+        except ERPError:
+            logger.warning("Could not post the attribution note on quotation %s", order_id)
+            return False
+        return True
+
     def ping(self) -> bool:
         try:
             self._client.get(f"{self._base_url}/web/version").raise_for_status()
@@ -397,6 +515,21 @@ def _product(row: Record) -> Product:
         default_code=_optional_str(row, "default_code"),
         list_price=_amount(row, "lst_price"),
         uom=_many2one(row, "uom_id")[1],
+    )
+
+
+def _quotation(row: Record, *, created: bool, attributed: bool) -> DraftQuotation:
+    partner_id, partner_name = _many2one(row, "partner_id")
+    return DraftQuotation(
+        id=_int(row, "id"),
+        name=_str(row, "name"),
+        state=_str(row, "state"),
+        partner_id=partner_id,
+        partner_name=partner_name,
+        amount_untaxed=_amount(row, "amount_untaxed"),
+        amount_total=_amount(row, "amount_total"),
+        created=created,
+        attributed=attributed,
     )
 
 

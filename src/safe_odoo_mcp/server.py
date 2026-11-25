@@ -4,9 +4,10 @@ import logging
 import sys
 from collections.abc import Callable
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import AcceptedElicitation, Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
@@ -16,6 +17,15 @@ from safe_odoo_mcp.audit import audited
 from safe_odoo_mcp.config import Settings
 from safe_odoo_mcp.domain.models import ERPError, GroupBy
 from safe_odoo_mcp.domain.ports import ERPGateway
+from safe_odoo_mcp.domain.write_policy import (
+    Confirmation,
+    Confirmer,
+    WriteMode,
+    WriteRejectedError,
+)
+from safe_odoo_mcp.tools import (
+    create_draft_quotation as create_draft_quotation_tool,
+)
 from safe_odoo_mcp.tools import (
     get_sale_order as get_sale_order_tool,
 )
@@ -40,9 +50,25 @@ READ_ONLY = ToolAnnotations(
 )
 
 
-def _run[T: BaseModel](tool: str, work: Callable[[], T], rows: Callable[[T], int]) -> T:
+UNKNOWN_CLIENT = "unknown client"
+WRITE_TOOL = "create_draft_quotation"
+PartnerId = Annotated[int, Field(ge=1)]
+QuotationLines = Annotated[
+    list[create_draft_quotation_tool.QuotationLineInput],
+    Field(min_length=1, max_length=create_draft_quotation_tool.MAX_LINES),
+]
+IdempotencyKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+
+
+class _Confirm(BaseModel):
+    confirm: bool = Field(description="Create this draft quotation in Odoo?")
+
+
+def _run[T: BaseModel](
+    tool: str, work: Callable[[], T], rows: Callable[[T], int], user: str | None = None
+) -> T:
     """Run a tool body with auditing, turning validation and ERP errors into tool errors."""
-    with audited(tool) as record:
+    with audited(tool, user) as record:
         try:
             result = work()
         except (ValidationError, ERPError) as err:
@@ -51,8 +77,87 @@ def _run[T: BaseModel](tool: str, work: Callable[[], T], rows: Callable[[T], int
         return result
 
 
-def create_server(gateway: ERPGateway) -> MCPServer:
+class _Unsupported(BaseModel):
+    """Resolver outcome: the client cannot ask the user, so nothing may be written."""
+
+
+def _client_can_elicit(ctx: Context) -> bool:
+    capabilities = ctx.client_capabilities
+    elicitation = capabilities.elicitation if capabilities is not None else None
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
+
+def _ask_to_confirm(
+    gateway: ERPGateway,
+    ctx: Context,
+    partner_id: int,
+    lines: list[create_draft_quotation_tool.QuotationLineInput],
+    idempotency_key: str,
+) -> Elicit[_Confirm] | _Confirm | _Unsupported:
+    """Resolver: decide whether the user must be asked, before the tool body runs.
+
+    Never writes. When the request cannot be prepared it answers "no": the body prepares
+    it again, fails the same way inside the audited block and reports the error.
+    """
+    try:
+        preparation = create_draft_quotation_tool.prepare(
+            gateway,
+            create_draft_quotation_tool.CreateDraftQuotationInput(
+                partner_id=partner_id, lines=lines, idempotency_key=idempotency_key
+            ),
+        )
+    except (ValidationError, ERPError):
+        return _Confirm(confirm=False)
+    if preparation.existing is not None:
+        return _Confirm(confirm=True)  # nothing will be written: no question needed
+    if not _client_can_elicit(ctx):
+        return _Unsupported()
+    return Elicit(preparation.summary, _Confirm)
+
+
+# The resolver may also return its own outcomes (_Confirm, _Unsupported), hence Any.
+def _confirmer(answer: ElicitationResult[Any]) -> Confirmer:
+    """Anything but an explicit yes is not a yes."""
+
+    async def confirm(_summary: str) -> Confirmation:
+        if not isinstance(answer, AcceptedElicitation):
+            return "declined"
+        if isinstance(answer.data, _Unsupported):
+            return "unsupported"
+        return (
+            "accepted" if isinstance(answer.data, _Confirm) and answer.data.confirm else "declined"
+        )
+
+    return confirm
+
+
+def _client_name(ctx: Context) -> str:
+    params = ctx.session.client_params
+    return params.client_info.name if params is not None else UNKNOWN_CLIENT
+
+
+class _AuditUser:
+    """Odoo user for the audit log: looked up once, and a failed lookup never fails a call."""
+
+    def __init__(self, gateway: ERPGateway) -> None:
+        self._gateway = gateway
+        self._name: str | None = None
+
+    def __call__(self) -> str | None:
+        if self._name is None:
+            try:
+                self._name = self._gateway.current_user()
+            except ERPError:
+                return None
+        return self._name
+
+
+def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) -> MCPServer:
     server = MCPServer("safe-odoo-mcp")
+    current_user = _AuditUser(gateway)
+
+    def run[T: BaseModel](tool: str, work: Callable[[], T], rows: Callable[[T], int]) -> T:
+        return _run(tool, work, rows, current_user())
 
     def register[F: Callable[..., object]](name: str, description: str) -> Callable[[F], F]:
         return server.tool(
@@ -64,7 +169,7 @@ def create_server(gateway: ERPGateway) -> MCPServer:
         name: Annotated[str, Field(min_length=1, max_length=100)],
         limit: Annotated[int, Field(ge=1, le=search_partners_tool.MAX_LIMIT)] = 5,
     ) -> search_partners_tool.SearchPartnersOutput:
-        return _run(
+        return run(
             "search_partners",
             lambda: search_partners_tool.search_partners(
                 gateway, search_partners_tool.SearchPartnersInput(name=name, limit=limit)
@@ -77,7 +182,7 @@ def create_server(gateway: ERPGateway) -> MCPServer:
         name: Annotated[str, Field(min_length=1, max_length=100)],
         limit: Annotated[int, Field(ge=1, le=search_products_tool.MAX_LIMIT)] = 5,
     ) -> search_products_tool.SearchProductsOutput:
-        return _run(
+        return run(
             "search_products",
             lambda: search_products_tool.search_products(
                 gateway, search_products_tool.SearchProductsInput(name=name, limit=limit)
@@ -92,7 +197,7 @@ def create_server(gateway: ERPGateway) -> MCPServer:
         group_by: GroupBy = "none",
         limit: Annotated[int, Field(ge=1, le=sales_summary_tool.MAX_LIMIT)] = 10,
     ) -> sales_summary_tool.SalesSummaryOutput:
-        return _run(
+        return run(
             "sales_summary",
             lambda: sales_summary_tool.sales_summary(
                 gateway,
@@ -107,7 +212,7 @@ def create_server(gateway: ERPGateway) -> MCPServer:
     def low_stock_products(
         limit: Annotated[int, Field(ge=1, le=low_stock_products_tool.MAX_LIMIT)] = 20,
     ) -> low_stock_products_tool.LowStockProductsOutput:
-        return _run(
+        return run(
             "low_stock_products",
             lambda: low_stock_products_tool.low_stock_products(
                 gateway, low_stock_products_tool.LowStockProductsInput(limit=limit)
@@ -120,7 +225,7 @@ def create_server(gateway: ERPGateway) -> MCPServer:
         partner_id: Annotated[int, Field(ge=1)] | None = None,
         limit: Annotated[int, Field(ge=1, le=overdue_invoices_tool.MAX_LIMIT)] = 20,
     ) -> overdue_invoices_tool.OverdueInvoicesOutput:
-        return _run(
+        return run(
             "overdue_invoices",
             lambda: overdue_invoices_tool.overdue_invoices(
                 gateway,
@@ -134,7 +239,7 @@ def create_server(gateway: ERPGateway) -> MCPServer:
     def get_sale_order(
         name: Annotated[str, Field(min_length=1, max_length=64)],
     ) -> get_sale_order_tool.GetSaleOrderOutput:
-        return _run(
+        return run(
             "get_sale_order",
             lambda: get_sale_order_tool.get_sale_order(
                 gateway, get_sale_order_tool.GetSaleOrderInput(name=name)
@@ -142,7 +247,90 @@ def create_server(gateway: ERPGateway) -> MCPServer:
             lambda r: len(r.lines),
         )
 
+    if write_mode is not WriteMode.OFF:
+        _register_write_tools(server, gateway, write_mode, current_user)
+
     return server
+
+
+def _register_write_tools(
+    server: MCPServer,
+    gateway: ERPGateway,
+    write_mode: WriteMode,
+    current_user: Callable[[], str | None],
+) -> None:
+    # In "client" mode the MCP client is the only gate, so the tool is flagged destructive
+    # to make clients ask for approval; "elicitation" asks the user itself.
+    annotations = ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=write_mode is WriteMode.CLIENT,
+        idempotent_hint=True,
+        open_world_hint=False,
+    )
+
+    async def perform(
+        ctx: Context,
+        partner_id: int,
+        lines: list[create_draft_quotation_tool.QuotationLineInput],
+        idempotency_key: str,
+        confirm: Confirmer | None,
+    ) -> create_draft_quotation_tool.CreateDraftQuotationOutput:
+        with audited(WRITE_TOOL, current_user()) as record:
+            record.arg_chars = len(idempotency_key)
+            try:
+                result = await create_draft_quotation_tool.create_draft_quotation(
+                    gateway,
+                    create_draft_quotation_tool.CreateDraftQuotationInput(
+                        partner_id=partner_id, lines=lines, idempotency_key=idempotency_key
+                    ),
+                    confirm=confirm,
+                    client_name=_client_name(ctx),
+                )
+            except WriteRejectedError as err:
+                record.rejected()
+                raise ToolError(str(err)) from err
+            except (ValidationError, ERPError) as err:
+                raise _tool_error(err) from err
+            record.ok(1)
+            return result
+
+    tool = server.tool(
+        name=WRITE_TOOL,
+        description=create_draft_quotation_tool.DESCRIPTION,
+        annotations=annotations,
+        structured_output=True,
+    )
+
+    if write_mode is WriteMode.CLIENT:
+
+        @tool
+        async def create_draft_quotation_unconfirmed(
+            partner_id: PartnerId,
+            lines: QuotationLines,
+            idempotency_key: IdempotencyKey,
+            ctx: Context,
+        ) -> create_draft_quotation_tool.CreateDraftQuotationOutput:
+            return await perform(ctx, partner_id, lines, idempotency_key, None)
+
+        return
+
+    def ask(
+        ctx: Context,
+        partner_id: int,
+        lines: list[create_draft_quotation_tool.QuotationLineInput],
+        idempotency_key: str,
+    ) -> Elicit[_Confirm] | _Confirm | _Unsupported:
+        return _ask_to_confirm(gateway, ctx, partner_id, lines, idempotency_key)
+
+    @tool
+    async def create_draft_quotation(
+        partner_id: PartnerId,
+        lines: QuotationLines,
+        idempotency_key: IdempotencyKey,
+        ctx: Context,
+        answer: Annotated[ElicitationResult[Any], Resolve(ask)],
+    ) -> create_draft_quotation_tool.CreateDraftQuotationOutput:
+        return await perform(ctx, partner_id, lines, idempotency_key, _confirmer(answer))
 
 
 def _tool_error(err: ValidationError | ERPError) -> ToolError:
@@ -162,7 +350,8 @@ def main() -> None:
     settings = Settings()
     gateway = OdooJson2Gateway.from_settings(settings)
     gateway.check_version()
-    create_server(gateway).run("stdio")
+    logging.getLogger(__name__).info("write mode: %s", settings.odoo_mcp_write_mode.value)
+    create_server(gateway, settings.odoo_mcp_write_mode).run("stdio")
 
 
 if __name__ == "__main__":

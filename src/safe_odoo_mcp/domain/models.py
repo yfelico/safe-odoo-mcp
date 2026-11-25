@@ -91,6 +91,28 @@ class SaleOrderDetail:
     lines: tuple[SaleOrderLine, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class QuotationLine:
+    product_id: int
+    quantity: float
+
+
+@dataclass(frozen=True, slots=True)
+class DraftQuotation:
+    """A quotation in draft state. ``created`` is False when it already existed."""
+
+    id: int
+    name: str
+    state: str
+    partner_id: int
+    partner_name: str
+    amount_untaxed: float
+    amount_total: float
+    created: bool
+    # False when the chatter note could not be posted (the draft itself exists).
+    attributed: bool
+
+
 class ERPError(Exception):
     """The ERP rejected or failed to process a request."""
 

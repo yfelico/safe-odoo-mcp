@@ -5,16 +5,19 @@ and against the real Odoo demo database (integration). Subclasses provide a
 ``gateway`` fixture and the sample-data attributes below.
 """
 
+import uuid
 from datetime import date
 
 import pytest
 
-from safe_odoo_mcp.domain.models import GroupBy
+from safe_odoo_mcp.domain.models import ERPNotFoundError, GroupBy, QuotationLine
 from safe_odoo_mcp.domain.ports import ERPGateway
 
 EMPTY_PERIOD = (date(1990, 1, 1), date(1990, 1, 31))
 NO_MATCH_QUERY = "zzz-no-such-partner-zzz"
 LARGE_LIMIT = 1000
+MISSING_ID = 999_999_999
+ATTRIBUTION = "Created via MCP by Contract Test from pytest"
 
 
 class ERPGatewayContract:
@@ -164,3 +167,85 @@ class ERPGatewayContract:
 
     def test_get_sale_order_treats_like_wildcards_literally(self, gateway: ERPGateway) -> None:
         assert gateway.get_sale_order("S%") is None
+
+    # --- controlled writes -------------------------------------------------
+    # Every run uses a fresh idempotency key, so the real database is never reused.
+
+    @staticmethod
+    def _key() -> str:
+        return f"contract-{uuid.uuid4().hex}"
+
+    def _lines(self, gateway: ERPGateway) -> list[QuotationLine]:
+        products = gateway.search_products(self.product_query, limit=2)
+        return [QuotationLine(p.id, float(i + 1)) for i, p in enumerate(products)]
+
+    def _partner_id(self, gateway: ERPGateway) -> int:
+        return gateway.search_partners(self.partner_query, limit=1)[0].id
+
+    def test_current_user_has_a_name(self, gateway: ERPGateway) -> None:
+        assert gateway.current_user().strip()
+
+    def test_get_partner_by_id(self, gateway: ERPGateway) -> None:
+        partner_id = self._partner_id(gateway)
+
+        partner = gateway.get_partner(partner_id)
+
+        assert partner is not None
+        assert partner.id == partner_id
+
+    def test_get_partner_unknown_returns_none(self, gateway: ERPGateway) -> None:
+        assert gateway.get_partner(MISSING_ID) is None
+
+    def test_get_products_returns_only_existing_ones(self, gateway: ERPGateway) -> None:
+        known = [line.product_id for line in self._lines(gateway)]
+
+        found = gateway.get_products([*known, MISSING_ID])
+
+        assert sorted(p.id for p in found) == sorted(known)
+
+    def test_find_quotation_by_unknown_key_returns_none(self, gateway: ERPGateway) -> None:
+        assert gateway.find_quotation_by_key(self._key()) is None
+
+    def test_create_draft_quotation_is_a_draft_for_that_partner(self, gateway: ERPGateway) -> None:
+        partner_id = self._partner_id(gateway)
+
+        quotation = gateway.create_draft_quotation(
+            partner_id, self._lines(gateway), self._key(), ATTRIBUTION
+        )
+
+        assert quotation.created
+        assert quotation.state == "draft"
+        assert quotation.partner_id == partner_id
+        assert quotation.name
+        assert quotation.amount_untaxed > 0
+        assert quotation.attributed
+
+    def test_create_draft_quotation_with_same_key_returns_the_same_one(
+        self, gateway: ERPGateway
+    ) -> None:
+        key = self._key()
+        args = (self._partner_id(gateway), self._lines(gateway), key, ATTRIBUTION)
+
+        first = gateway.create_draft_quotation(*args)
+        second = gateway.create_draft_quotation(*args)
+
+        assert second.id == first.id
+        assert first.created
+        assert not second.created
+        assert gateway.find_quotation_by_key(key) == second
+
+    def test_create_draft_quotation_for_unknown_partner_fails(self, gateway: ERPGateway) -> None:
+        with pytest.raises(ERPNotFoundError):
+            gateway.create_draft_quotation(
+                MISSING_ID, self._lines(gateway), self._key(), ATTRIBUTION
+            )
+
+    def test_create_draft_quotation_for_unknown_product_fails(self, gateway: ERPGateway) -> None:
+        key = self._key()
+
+        with pytest.raises(ERPNotFoundError):
+            gateway.create_draft_quotation(
+                self._partner_id(gateway), [QuotationLine(MISSING_ID, 1.0)], key, ATTRIBUTION
+            )
+
+        assert gateway.find_quotation_by_key(key) is None

@@ -99,11 +99,11 @@ Variable `ODOO_MCP_WRITE_MODE`:
 | --- | --- |
 | `off` (**por defecto**) | `create_draft_quotation` no se registra. El servidor es de solo lectura |
 | `elicitation` | Antes de escribir, el servidor muestra al usuario un resumen (cliente, líneas, total estimado) mediante **elicitation de MCP** y solo crea el borrador si el usuario acepta. Si el cliente no soporta elicitation, **falla de forma segura**: no escribe y explica por qué |
-| `client` | Delega la confirmación en el cliente MCP, que pide aprobación antes de ejecutar herramientas. Documentado como la opción menos estricta |
+| `client` | Delega la confirmación en el cliente MCP, que pide aprobación antes de ejecutar herramientas. La herramienta se anota `destructiveHint=true` para que los clientes pregunten. Documentado como la opción menos estricta |
 
 Además:
 
-- **Idempotencia:** el mismo `idempotency_key` no crea un segundo borrador; devuelve el existente.
+- **Idempotencia:** el mismo `idempotency_key` no crea un segundo borrador; devuelve el existente y no vuelve a pedir confirmación. La clave (8 a 64 caracteres `[A-Za-z0-9_-]`) se guarda en el campo estándar `origin` (Documento origen) como `mcp:<clave>`; reutilizarla con otro cliente es un error.
 - **Atribución:** el borrador lleva un mensaje en el chatter: "Creado vía MCP por <usuario> desde <cliente>".
 
 ## 7. Auditoría y observabilidad

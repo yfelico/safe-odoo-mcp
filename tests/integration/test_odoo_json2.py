@@ -4,13 +4,14 @@ Requires ``docker compose --profile odoo19 up -d`` and ``./docker/init_odoo.sh``
 (which fills ODOO_URL, ODOO_DB and ODOO_API_KEY in .env).
 """
 
+import uuid
 from datetime import date, timedelta
 
 import pytest
 
 from safe_odoo_mcp.adapters.odoo_json2 import OdooJson2Gateway
 from safe_odoo_mcp.config import Settings
-from safe_odoo_mcp.domain.models import ERPAuthenticationError
+from safe_odoo_mcp.domain.models import ERPAuthenticationError, QuotationLine
 from tests.contract.erp_gateway_contract import ERPGatewayContract
 
 pytestmark = pytest.mark.integration
@@ -62,3 +63,27 @@ def test_demo_replenishment_rules_are_below_minimum(odoo: OdooJson2Gateway) -> N
     names = {item.product_name for item in odoo.low_stock_products(limit=20)}
 
     assert {"[FURN_7777] Office Chair", "[FURN_8888] Office Lamp"} <= names
+
+
+def test_draft_quotation_has_the_key_in_origin_and_a_note_in_the_chatter(
+    odoo: OdooJson2Gateway,
+) -> None:
+    key = f"integration-{uuid.uuid4().hex}"
+    partner = odoo.search_partners("azure interior", limit=1)[0]
+    product = odoo.search_products("furn_7777", limit=1)[0]
+
+    quotation = odoo.create_draft_quotation(
+        partner.id, [QuotationLine(product.id, 2.0)], key, "Creado vía MCP por Test desde pytest"
+    )
+
+    order = odoo._call(
+        "sale.order", "search_read", domain=[["id", "=", quotation.id]], fields=["origin", "state"]
+    )
+    assert order == [{"id": quotation.id, "origin": f"mcp:{key}", "state": "draft"}]
+    notes = odoo._call(
+        "mail.message",
+        "search_read",
+        domain=[["model", "=", "sale.order"], ["res_id", "=", quotation.id]],
+        fields=["body", "message_type"],
+    )
+    assert any("Creado vía MCP por Test desde pytest" in str(n["body"]) for n in notes)  # type: ignore[index]

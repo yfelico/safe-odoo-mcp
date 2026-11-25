@@ -54,7 +54,9 @@ Add to `claude_desktop_config.json`:
 
 ## Tools
 
-All tools are read-only (`readOnlyHint`), validate their input and cap their results.
+The six read tools are read-only (`readOnlyHint`), validate their input and cap their results.
+`create_draft_quotation` is the only write and only exists when you enable it
+(see [Write mode](#write-mode)).
 
 | Tool | Purpose | Limits |
 | --- | --- | --- |
@@ -64,12 +66,29 @@ All tools are read-only (`readOnlyHint`), validate their input and cap their res
 | `low_stock_products` | Products below the minimum of their replenishment rule | `limit` 1-50, default 20 |
 | `overdue_invoices` | Unpaid customer invoices past their due date, optionally for one partner | `limit` 1-50, default 20 |
 | `get_sale_order` | Header and lines of one sales order by name | 100 lines |
+| `create_draft_quotation` | Create a **draft** quotation (never confirmed). Only with write mode on | 1-50 lines, `idempotency_key` 8-64 chars |
 
 Free text typed in Odoo (order line descriptions) comes back only inside `untrusted_text`, apart from
 numbers and identifiers. Treat it as data: it can contain text written to manipulate an AI.
 
-Logs go to stderr as one JSON line per call (tool, outcome, rows, duration); stdout is reserved for the
-protocol.
+Logs go to stderr as one JSON line per call (tool, Odoo user, outcome, rows, duration); stdout is
+reserved for the protocol. See [security.md](security.md).
+
+## Write mode
+
+By default the server is read-only. Set `ODOO_MCP_WRITE_MODE` in `.env` (or with `-e` in `claude mcp add`)
+to register `create_draft_quotation`:
+
+| Value | Behaviour |
+| --- | --- |
+| `off` (default) | The tool does not exist |
+| `elicitation` | The server asks you to confirm (customer, lines, estimated total) before writing. A client without MCP elicitation support **cannot write at all** |
+| `client` | No question from the server; your client's own tool approval is the only gate. Least strict |
+
+The agent must pass an `idempotency_key`; repeating it returns the same draft instead of creating another.
+The draft carries a chatter note: "Creado vía MCP por <user> desde <client>". Check that your client
+supports elicitation before choosing `elicitation`; if it does not, the call fails with a message saying so
+and nothing is written.
 
 ## Odoo 20
 

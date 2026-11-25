@@ -1,16 +1,19 @@
 """In-memory ERPGateway for tests."""
 
 from collections import defaultdict
-from collections.abc import Iterable
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 
 from safe_odoo_mcp.domain.models import (
+    DraftQuotation,
+    ERPNotFoundError,
     GroupBy,
     LowStockItem,
     OverdueInvoice,
     Partner,
     Product,
+    QuotationLine,
     SaleOrderDetail,
     SaleOrderLine,
     SalesGroup,
@@ -18,6 +21,7 @@ from safe_odoo_mcp.domain.models import (
 )
 
 CONFIRMED = "sale"
+_FIRST_QUOTATION_ID = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +90,10 @@ class FakeERP:
         self._orderpoints = list(orderpoints)
         self._invoices = list(invoices)
         self._reachable = reachable
+        # What the controlled writes left behind, for assertions.
+        self.quotations: list[DraftQuotation] = []
+        self.notes: dict[int, str] = {}
+        self._quotation_keys: dict[str, DraftQuotation] = {}
 
     def search_partners(self, name: str, limit: int) -> list[Partner]:
         needle = name.lower()
@@ -163,6 +171,52 @@ class FakeERP:
                 for line in order.lines
             ),
         )
+
+    def get_partner(self, partner_id: int) -> Partner | None:
+        return next((p for p in self._partners if p.id == partner_id), None)
+
+    def get_products(self, product_ids: Sequence[int]) -> list[Product]:
+        return [p for p in self._products if p.id in set(product_ids)]
+
+    def current_user(self) -> str:
+        return "Fake User"
+
+    def find_quotation_by_key(self, idempotency_key: str) -> DraftQuotation | None:
+        found = self._quotation_keys.get(idempotency_key)
+        return replace(found, created=False) if found else None
+
+    def create_draft_quotation(
+        self,
+        partner_id: int,
+        lines: Sequence[QuotationLine],
+        idempotency_key: str,
+        attribution: str,
+    ) -> DraftQuotation:
+        existing = self.find_quotation_by_key(idempotency_key)
+        if existing:
+            return existing
+        partner = self.get_partner(partner_id)
+        if partner is None:
+            raise ERPNotFoundError("Partner not found")
+        prices = {p.id: p.list_price for p in self.get_products([ln.product_id for ln in lines])}
+        if any(ln.product_id not in prices for ln in lines):
+            raise ERPNotFoundError("Product not found")
+        total = sum(prices[ln.product_id] * ln.quantity for ln in lines)
+        quotation = DraftQuotation(
+            id=_FIRST_QUOTATION_ID + len(self.quotations),
+            name=f"S{_FIRST_QUOTATION_ID + len(self.quotations):05d}",
+            state="draft",
+            partner_id=partner.id,
+            partner_name=partner.name,
+            amount_untaxed=total,
+            amount_total=total,
+            created=True,
+            attributed=True,
+        )
+        self.quotations.append(quotation)
+        self._quotation_keys[idempotency_key] = quotation
+        self.notes[quotation.id] = attribution
+        return quotation
 
     def ping(self) -> bool:
         return self._reachable

@@ -1,14 +1,17 @@
 """Ports the application depends on. Adapters implement them."""
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Protocol
 
 from safe_odoo_mcp.domain.models import (
+    DraftQuotation,
     GroupBy,
     LowStockItem,
     OverdueInvoice,
     Partner,
     Product,
+    QuotationLine,
     SaleOrderDetail,
     SalesSummary,
 )
@@ -50,6 +53,36 @@ class ERPGateway(Protocol):
 
     def get_sale_order(self, name: str) -> SaleOrderDetail | None:
         """The order with that exact name (case-insensitive) and its product lines."""
+        ...
+
+    def get_partner(self, partner_id: int) -> Partner | None:
+        """The partner with that id, or None."""
+        ...
+
+    def get_products(self, product_ids: Sequence[int]) -> list[Product]:
+        """The products that exist among ``product_ids`` (unknown ids are omitted)."""
+        ...
+
+    def current_user(self) -> str:
+        """Display name of the Odoo user the credentials belong to."""
+        ...
+
+    def find_quotation_by_key(self, idempotency_key: str) -> DraftQuotation | None:
+        """The quotation previously created with this key (``created`` is False)."""
+        ...
+
+    def create_draft_quotation(
+        self,
+        partner_id: int,
+        lines: Sequence[QuotationLine],
+        idempotency_key: str,
+        attribution: str,
+    ) -> DraftQuotation:
+        """Create a draft quotation, or return the one already created with this key.
+
+        Raises ERPNotFoundError if the partner or any product does not exist, before
+        writing anything. ``attribution`` is plain text posted to the chatter.
+        """
         ...
 
     def ping(self) -> bool:
