@@ -1,0 +1,48 @@
+name: safe-odoo-mcp
+
+x-odoo: &odoo
+  depends_on:
+    db:
+      condition: service_healthy
+  environment:
+    HOST: db
+    USER: odoo
+    PASSWORD: ${POSTGRES_PASSWORD:-odoo}
+  # Only the "demo" database is served.
+  command: ["odoo", "--db-filter=^demo$"]
+  ports:
+    # Host port is configurable in case 8069 is taken by another Odoo.
+    - "${ODOO_PORT:-8069}:8069"
+  volumes:
+    - odoo-data:/var/lib/odoo
+
+services:
+  # No profile: shared by odoo19 and odoo20. Not published to the host.
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odoo}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  odoo19:
+    <<: *odoo
+    image: odoo:19
+    profiles: ["odoo19"]
+
+  # Declared for phase 2; not exercised in phase 1.
+  odoo20:
+    <<: *odoo
+    image: odoo:20
+    profiles: ["odoo20"]
+
+volumes:
+  db-data:
+  odoo-data:
