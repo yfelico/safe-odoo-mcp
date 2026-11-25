@@ -28,6 +28,10 @@ def odoo() -> OdooJson2Gateway:
 class TestOdooContract(ERPGatewayContract):
     partner_query = "in"  # e.g. "Azure Interior", "Gemini Furniture"
     sales_period = DEMO_PERIOD
+    product_query = "desk"
+    order_name = "S00023"
+    # Demo invoices fall due on the installation day, so look one day ahead.
+    overdue_as_of = _TODAY + timedelta(days=1)
 
     @pytest.fixture
     def gateway(self, odoo: OdooJson2Gateway) -> OdooJson2Gateway:
@@ -48,3 +52,13 @@ def test_invalid_api_key_is_an_authentication_error() -> None:
 
     with pytest.raises(ERPAuthenticationError):
         bad.search_partners("azure", limit=1)
+
+
+def test_finds_product_by_reference(odoo: OdooJson2Gateway) -> None:
+    assert [p.default_code for p in odoo.search_products("furn_7777", limit=5)] == ["FURN_7777"]
+
+
+def test_demo_replenishment_rules_are_below_minimum(odoo: OdooJson2Gateway) -> None:
+    names = {item.product_name for item in odoo.low_stock_products(limit=20)}
+
+    assert {"[FURN_7777] Office Chair", "[FURN_8888] Office Lamp"} <= names

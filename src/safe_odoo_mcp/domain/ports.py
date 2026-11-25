@@ -3,7 +3,15 @@
 from datetime import date
 from typing import Protocol
 
-from safe_odoo_mcp.domain.models import GroupBy, Partner, SalesSummary
+from safe_odoo_mcp.domain.models import (
+    GroupBy,
+    LowStockItem,
+    OverdueInvoice,
+    Partner,
+    Product,
+    SaleOrderDetail,
+    SalesSummary,
+)
 
 
 class ERPGateway(Protocol):
@@ -21,6 +29,27 @@ class ERPGateway(Protocol):
         Groups are sorted by total descending and capped at ``limit``; the
         overall total and order count always cover the whole period.
         """
+        ...
+
+    def search_products(self, name: str, limit: int) -> list[Product]:
+        """Saleable products whose name or internal reference contains ``name``."""
+        ...
+
+    def low_stock_products(self, limit: int) -> list[LowStockItem]:
+        """Replenishment rules with on-hand stock below their minimum.
+
+        Sorted by shortfall (minimum minus on hand) descending.
+        """
+        ...
+
+    def overdue_invoices(
+        self, partner_id: int | None, as_of: date, limit: int
+    ) -> list[OverdueInvoice]:
+        """Posted, unpaid customer invoices due before ``as_of``, oldest due first."""
+        ...
+
+    def get_sale_order(self, name: str) -> SaleOrderDetail | None:
+        """The order with that exact name (case-insensitive) and its product lines."""
         ...
 
     def ping(self) -> bool:

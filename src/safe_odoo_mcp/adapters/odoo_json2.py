@@ -14,7 +14,12 @@ from safe_odoo_mcp.domain.models import (
     ERPPermissionError,
     ERPUnavailableError,
     GroupBy,
+    LowStockItem,
+    OverdueInvoice,
     Partner,
+    Product,
+    SaleOrderDetail,
+    SaleOrderLine,
     SalesGroup,
     SalesSummary,
     UnsupportedVersionError,
@@ -31,6 +36,30 @@ HTTP_SERVER_ERROR = 500
 
 PARTNER_MODEL = "res.partner"
 PARTNER_FIELDS = ["id", "name", "email", "city"]
+PRODUCT_MODEL = "product.product"
+PRODUCT_FIELDS = ["id", "display_name", "default_code", "lst_price", "uom_id"]
+ORDERPOINT_MODEL = "stock.warehouse.orderpoint"
+ORDERPOINT_FIELDS = ["product_id", "qty_on_hand", "qty_forecast", "product_min_qty"]
+INVOICE_MODEL = "account.move"
+INVOICE_FIELDS = [
+    "id",
+    "name",
+    "commercial_partner_id",
+    "invoice_date_due",
+    "amount_residual",
+    "amount_total",
+]
+SALE_ORDER_FIELDS = [
+    "id",
+    "name",
+    "partner_id",
+    "date_order",
+    "state",
+    "amount_untaxed",
+    "amount_total",
+]
+SALE_ORDER_LINE_FIELDS = ["product_id", "name", "product_uom_qty", "price_unit", "price_subtotal"]
+ODOO_DATE_FORMAT = "%Y-%m-%d"
 SALE_ORDER_MODEL = "sale.order"
 SALE_ORDER_LINE_MODEL = "sale.order.line"
 ODOO_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -162,6 +191,87 @@ class OdooJson2Gateway:
             )
         return tuple(groups)
 
+    def search_products(self, name: str, limit: int) -> list[Product]:
+        escaped = _escape_like(name)
+        domain: list[object] = [
+            "&",
+            ["sale_ok", "=", True],
+            "|",
+            ["name", "ilike", escaped],
+            ["default_code", "ilike", escaped],
+        ]
+        rows = self._call(
+            PRODUCT_MODEL, "search_read", domain=domain, fields=PRODUCT_FIELDS, limit=limit
+        )
+        return [_product(row) for row in _records(rows)]
+
+    def low_stock_products(self, limit: int) -> list[LowStockItem]:
+        # qty_on_hand is computed (not stored), so the filter runs here, not in Odoo.
+        rows = self._call(ORDERPOINT_MODEL, "search_read", domain=[], fields=ORDERPOINT_FIELDS)
+        items = [_low_stock_item(row) for row in _records(rows)]
+        low = [item for item in items if item.qty_on_hand < item.min_qty]
+        low.sort(key=lambda item: (item.qty_on_hand - item.min_qty, item.product_id))
+        return low[:limit]
+
+    def overdue_invoices(
+        self, partner_id: int | None, as_of: date, limit: int
+    ) -> list[OverdueInvoice]:
+        domain: list[list[object]] = [
+            ["move_type", "=", "out_invoice"],
+            ["state", "=", "posted"],
+            ["payment_state", "in", ["not_paid", "partial"]],
+            ["invoice_date_due", "<", as_of.strftime(ODOO_DATE_FORMAT)],
+        ]
+        if partner_id is not None:
+            # child_of also matches invoices addressed to the customer's contacts.
+            domain.append(["partner_id", "child_of", partner_id])
+        rows = self._call(
+            INVOICE_MODEL,
+            "search_read",
+            domain=domain,
+            fields=INVOICE_FIELDS,
+            order="invoice_date_due asc, id asc",
+            limit=limit,
+        )
+        return [_overdue_invoice(row) for row in _records(rows)]
+
+    def get_sale_order(self, name: str) -> SaleOrderDetail | None:
+        orders = _records(
+            self._call(
+                SALE_ORDER_MODEL,
+                "search_read",
+                domain=[["name", "=ilike", _escape_like(name)]],
+                fields=SALE_ORDER_FIELDS,
+                limit=1,
+            )
+        )
+        if not orders:
+            return None
+        order = orders[0]
+        order_id = _int(order, "id")
+        lines = _records(
+            self._call(
+                SALE_ORDER_LINE_MODEL,
+                "search_read",
+                # display_type marks section and note lines, which carry no product.
+                domain=[["order_id", "=", order_id], ["display_type", "=", False]],
+                fields=SALE_ORDER_LINE_FIELDS,
+                order="sequence, id",
+            )
+        )
+        partner_id, partner_name = _many2one(order, "partner_id")
+        return SaleOrderDetail(
+            id=order_id,
+            name=_str(order, "name"),
+            partner_id=partner_id,
+            partner_name=partner_name,
+            date_order=_datetime(order, "date_order"),
+            state=_str(order, "state"),
+            amount_untaxed=_amount(order, "amount_untaxed"),
+            amount_total=_amount(order, "amount_total"),
+            lines=tuple(_sale_order_line(row) for row in lines),
+        )
+
     def ping(self) -> bool:
         try:
             self._client.get(f"{self._base_url}/web/version").raise_for_status()
@@ -278,3 +388,63 @@ def _many2one(row: Record, key: str) -> tuple[int, str]:
     ):
         raise ERPError(f"Expected [id, name] in field {key!r}")
     return value[0], value[1]
+
+
+def _product(row: Record) -> Product:
+    return Product(
+        id=_int(row, "id"),
+        name=_str(row, "display_name"),
+        default_code=_optional_str(row, "default_code"),
+        list_price=_amount(row, "lst_price"),
+        uom=_many2one(row, "uom_id")[1],
+    )
+
+
+def _low_stock_item(row: Record) -> LowStockItem:
+    product_id, product_name = _many2one(row, "product_id")
+    return LowStockItem(
+        product_id=product_id,
+        product_name=product_name,
+        qty_on_hand=_amount(row, "qty_on_hand"),
+        qty_forecast=_amount(row, "qty_forecast"),
+        min_qty=_amount(row, "product_min_qty"),
+    )
+
+
+def _overdue_invoice(row: Record) -> OverdueInvoice:
+    partner_id, partner_name = _many2one(row, "commercial_partner_id")
+    return OverdueInvoice(
+        id=_int(row, "id"),
+        name=_str(row, "name"),
+        partner_id=partner_id,
+        partner_name=partner_name,
+        due_date=_date(row, "invoice_date_due"),
+        amount_residual=_amount(row, "amount_residual"),
+        amount_total=_amount(row, "amount_total"),
+    )
+
+
+def _sale_order_line(row: Record) -> SaleOrderLine:
+    product_id, product_name = _many2one(row, "product_id")
+    return SaleOrderLine(
+        product_id=product_id,
+        product_name=product_name,
+        description=_str(row, "name"),
+        quantity=_amount(row, "product_uom_qty"),
+        price_unit=_amount(row, "price_unit"),
+        subtotal=_amount(row, "price_subtotal"),
+    )
+
+
+def _date(row: Record, key: str) -> date:
+    try:
+        return datetime.strptime(_str(row, key), ODOO_DATE_FORMAT).date()  # noqa: DTZ007
+    except ValueError as err:
+        raise ERPError(f"Expected a date in field {key!r}") from err
+
+
+def _datetime(row: Record, key: str) -> datetime:
+    try:
+        return datetime.strptime(_str(row, key), ODOO_DATETIME_FORMAT)  # noqa: DTZ007
+    except ValueError as err:
+        raise ERPError(f"Expected a datetime in field {key!r}") from err

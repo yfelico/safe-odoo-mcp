@@ -1,5 +1,7 @@
 name: safe-odoo-mcp
 
+# Odoo 19 and 20 can run side by side: same PostgreSQL server, but each version has
+# its own database ("demo" and "demo20"), host port and data volume.
 x-odoo: &odoo
   depends_on:
     db:
@@ -8,13 +10,6 @@ x-odoo: &odoo
     HOST: db
     USER: odoo
     PASSWORD: ${POSTGRES_PASSWORD:-odoo}
-  # Only the "demo" database is served.
-  command: ["odoo", "--db-filter=^demo$"]
-  ports:
-    # Host port is configurable in case 8069 is taken by another Odoo.
-    - "${ODOO_PORT:-8069}:8069"
-  volumes:
-    - odoo-data:/var/lib/odoo
 
 services:
   # No profile: shared by odoo19 and odoo20. Not published to the host.
@@ -36,13 +31,26 @@ services:
     <<: *odoo
     image: odoo:19
     profiles: ["odoo19"]
+    command: ["odoo", "--db-filter=^demo$"]
+    ports:
+      # Host port is configurable in case 8069 is taken by another Odoo.
+      - "${ODOO_PORT:-8069}:8069"
+    volumes:
+      - odoo-data:/var/lib/odoo
 
-  # Declared for phase 2; not exercised in phase 1.
+  # Official image. If you only have a locally built Odoo 20 image, add
+  # -f docker/docker-compose.odoo20-local.yml (see that file).
   odoo20:
     <<: *odoo
-    image: odoo:20
+    image: ${ODOO20_IMAGE:-odoo:20}
     profiles: ["odoo20"]
+    command: ["odoo", "--db-filter=^demo20$"]
+    ports:
+      - "${ODOO20_PORT:-8021}:8069"
+    volumes:
+      - odoo20-data:/var/lib/odoo
 
 volumes:
   db-data:
   odoo-data:
+  odoo20-data:

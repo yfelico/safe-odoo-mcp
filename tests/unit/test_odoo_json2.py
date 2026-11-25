@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 
 import httpx
 import pytest
@@ -256,3 +256,159 @@ def test_sales_summary_by_product_reads_order_lines_and_counts_distinct_orders()
     ]
     assert body["groupby"] == ["product_id"]
     assert body["order"] == "price_subtotal:sum desc"
+
+
+# --- products, stock, invoices, orders -----------------------------------------------
+
+
+def test_search_products_filters_saleable_by_name_or_reference() -> None:
+    gateway, calls = _recording(
+        [
+            [
+                {
+                    "id": 5,
+                    "display_name": "[FURN_7777] Office Chair",
+                    "default_code": "FURN_7777",
+                    "lst_price": 70.0,
+                    "uom_id": [1, "Units"],
+                },
+                {
+                    "id": 6,
+                    "display_name": "Service",
+                    "default_code": False,
+                    "lst_price": 10,
+                    "uom_id": [1, "Units"],
+                },
+            ]
+        ]
+    )
+
+    products = gateway.search_products("50%_x", limit=3)
+
+    path, body = calls[0]
+    assert path == "/json/2/product.product/search_read"
+    assert body["domain"] == [
+        "&",
+        ["sale_ok", "=", True],
+        "|",
+        ["name", "ilike", r"50\%\_x"],
+        ["default_code", "ilike", r"50\%\_x"],
+    ]
+    assert body["limit"] == 3
+    assert [(p.id, p.name, p.default_code, p.list_price, p.uom) for p in products] == [
+        (5, "[FURN_7777] Office Chair", "FURN_7777", 70.0, "Units"),
+        (6, "Service", None, 10.0, "Units"),
+    ]
+
+
+def test_low_stock_filters_and_sorts_in_python_because_quantities_are_computed() -> None:
+    def rule(pid: int, on_hand: float, minimum: float) -> dict[str, object]:
+        return {
+            "product_id": [pid, f"P{pid}"],
+            "qty_on_hand": on_hand,
+            "qty_forecast": 0.0,
+            "product_min_qty": minimum,
+        }
+
+    gateway, calls = _recording([[rule(1, 0.0, 3.0), rule(2, 9.0, 2.0), rule(3, 1.0, 5.0)]])
+
+    items = gateway.low_stock_products(limit=1)
+
+    assert calls[0][0] == "/json/2/stock.warehouse.orderpoint/search_read"
+    assert [(i.product_id, i.qty_on_hand, i.min_qty) for i in items] == [(3, 1.0, 5.0)]
+
+
+def test_overdue_invoices_domain_and_parsing() -> None:
+    gateway, calls = _recording(
+        [
+            [
+                {
+                    "id": 10,
+                    "name": "INV/1",
+                    "commercial_partner_id": [13, "LightsUp"],
+                    "invoice_date_due": "2026-11-25",
+                    "amount_residual": 750.0,
+                    "amount_total": 800.0,
+                }
+            ]
+        ]
+    )
+
+    invoices = gateway.overdue_invoices(13, date(2026, 12, 1), limit=4)
+
+    path, body = calls[0]
+    assert path == "/json/2/account.move/search_read"
+    assert body["domain"] == [
+        ["move_type", "=", "out_invoice"],
+        ["state", "=", "posted"],
+        ["payment_state", "in", ["not_paid", "partial"]],
+        ["invoice_date_due", "<", "2026-12-01"],
+        ["partner_id", "child_of", 13],
+    ]
+    assert body["order"] == "invoice_date_due asc, id asc"
+    assert body["limit"] == 4
+    assert [(i.name, i.partner_name, i.due_date, i.amount_residual) for i in invoices] == [
+        ("INV/1", "LightsUp", date(2026, 11, 25), 750.0)
+    ]
+
+
+def test_overdue_invoices_without_partner_has_no_partner_filter() -> None:
+    gateway, calls = _recording([[]])
+
+    gateway.overdue_invoices(None, date(2026, 12, 1), limit=4)
+
+    domain = calls[0][1]["domain"]
+    assert isinstance(domain, list)
+    assert not any(leaf[0] == "partner_id" for leaf in domain)
+
+
+def test_get_sale_order_reads_header_and_product_lines() -> None:
+    gateway, calls = _recording(
+        [
+            [
+                {
+                    "id": 23,
+                    "name": "S00023",
+                    "partner_id": [10, "Gemini Furniture"],
+                    "date_order": "2026-11-25 16:08:30",
+                    "state": "sale",
+                    "amount_untaxed": 4350.0,
+                    "amount_total": 4350.0,
+                }
+            ],
+            [
+                {
+                    "product_id": [38, "Screens"],
+                    "name": "Screens\nNoise-reducing",
+                    "product_uom_qty": 10.0,
+                    "price_unit": 295.0,
+                    "price_subtotal": 2950.0,
+                }
+            ],
+        ]
+    )
+
+    order = gateway.get_sale_order("s_0023")
+
+    assert calls[0][0] == "/json/2/sale.order/search_read"
+    assert calls[0][1]["domain"] == [["name", "=ilike", r"s\_0023"]]
+    assert calls[1][0] == "/json/2/sale.order.line/search_read"
+    assert calls[1][1]["domain"] == [["order_id", "=", 23], ["display_type", "=", False]]
+    assert order is not None
+    assert (order.name, order.partner_name, order.state, order.amount_untaxed) == (
+        "S00023",
+        "Gemini Furniture",
+        "sale",
+        4350.0,
+    )
+    assert order.date_order == datetime(2026, 11, 25, 16, 8, 30)
+    assert [
+        (line.product_id, line.description, line.quantity, line.subtotal) for line in order.lines
+    ] == [(38, "Screens\nNoise-reducing", 10.0, 2950.0)]
+
+
+def test_get_sale_order_unknown_returns_none_after_one_call() -> None:
+    gateway, calls = _recording([[]])
+
+    assert gateway.get_sale_order("nope") is None
+    assert len(calls) == 1

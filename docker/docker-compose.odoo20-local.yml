@@ -1,0 +1,17 @@
+# Overlay for machines that have a locally built Odoo 20 development image
+# (odoo20-local) instead of the official odoo:20. That image ships no Odoo code:
+# the source tree is mounted from the host and the entrypoint differs, so
+# odoo20-local/entrypoint.sh makes it behave like the official image.
+#
+# Usage (from the repository root):
+#   ODOO20_SRC=C:/path/to/odoo-20.0 \
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.odoo20-local.yml \
+#     --profile odoo20 up -d
+# or let docker/init_odoo.sh odoo20 apply it when ODOO20_SRC is set in .env.
+services:
+  odoo20:
+    image: ${ODOO20_IMAGE:-odoo20-local:latest}
+    entrypoint: ["sh", "/entrypoint-odoo20-local.sh"]
+    volumes:
+      - ${ODOO20_SRC:?set ODOO20_SRC to the Odoo 20 source folder}:/opt/odoo/src:ro
+      - ./odoo20-local/entrypoint.sh:/entrypoint-odoo20-local.sh:ro

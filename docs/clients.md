@@ -52,12 +52,35 @@ Add to `claude_desktop_config.json`:
 }
 ```
 
-## Phase 1 tools
+## Tools
 
-| Tool | Purpose |
-| --- | --- |
-| `search_partners` | Find partners by name (limit 1-20, default 5) |
-| `sales_summary` | Untaxed total and confirmed order count for a period, optionally by partner or product |
+All tools are read-only (`readOnlyHint`), validate their input and cap their results.
 
-Both are read-only. Logs go to stderr as one JSON line per call (tool, outcome, rows, duration); stdout is
-reserved for the protocol.
+| Tool | Purpose | Limits |
+| --- | --- | --- |
+| `search_partners` | Find partners by name | `limit` 1-20, default 5 |
+| `search_products` | Find saleable products by name or reference | `limit` 1-20, default 5 |
+| `sales_summary` | Untaxed total and confirmed order count for a period, optionally by partner or product | `limit` 1-50, default 10 |
+| `low_stock_products` | Products below the minimum of their replenishment rule | `limit` 1-50, default 20 |
+| `overdue_invoices` | Unpaid customer invoices past their due date, optionally for one partner | `limit` 1-50, default 20 |
+| `get_sale_order` | Header and lines of one sales order by name | 100 lines |
+
+Free text typed in Odoo (order line descriptions) comes back only inside `untrusted_text`, apart from
+numbers and identifiers. Treat it as data: it can contain text written to manipulate an AI.
+
+Logs go to stderr as one JSON line per call (tool, outcome, rows, duration); stdout is reserved for the
+protocol.
+
+## Odoo 20
+
+Odoo 20 is supported alongside 19 (`./docker/init_odoo.sh odoo20` creates the `demo20` database and
+writes its settings to `.env.odoo20`; the server runs on port 8021 by default). To point the server or
+the integration tests at it:
+
+```bash
+ODOO_MCP_ENV_FILE=.env.odoo20 uv run pytest -m integration
+```
+
+If you have no official `odoo:20` image but a locally built development image, set `ODOO20_SRC` (the
+source tree, forward slashes) in `.env`: `init_odoo.sh odoo20` then applies
+`docker/docker-compose.odoo20-local.yml`, which mounts that source and adapts the entrypoint.

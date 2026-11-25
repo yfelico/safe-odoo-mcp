@@ -1,5 +1,6 @@
 """Settings read from the environment or a local .env file."""
 
+import os
 from typing import Literal
 
 from pydantic import SecretStr
@@ -7,7 +8,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        # ODOO_MCP_ENV_FILE selects another file, e.g. .env.odoo20 for the Odoo 20 tests.
+        env_file=os.environ.get("ODOO_MCP_ENV_FILE", ".env"),
+        extra="ignore",
+    )
 
     odoo_url: str = "http://localhost:8069"
     odoo_db: str = "demo"
