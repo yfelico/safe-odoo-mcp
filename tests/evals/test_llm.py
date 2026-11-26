@@ -2,10 +2,11 @@
 
 from types import SimpleNamespace
 
+import litellm
 import pytest
 
 from tests.evals.agent import LLMReply, LLMToolCall
-from tests.evals.llm import RateLimitedLLM, reply_from_response
+from tests.evals.llm import LiteLLMClient, RateLimitedLLM, reply_from_response
 from tests.evals.turn import Usage
 
 
@@ -94,3 +95,20 @@ def test_no_wait_when_enough_time_has_passed() -> None:
 def test_the_quota_must_be_positive() -> None:
     with pytest.raises(ValueError, match="requests_per_minute"):
         RateLimitedLLM(Recorder(), 0)
+
+
+def test_temperature_is_only_sent_when_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[dict[str, object]] = []
+
+    def fake_completion(**kwargs: object) -> SimpleNamespace:
+        sent.append(kwargs)
+        return _response("ok", None)
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    monkeypatch.setattr(litellm, "completion_cost", lambda **_: 0.0)
+
+    LiteLLMClient("gemini/gemini-3.5-flash-lite").complete([], [])
+    LiteLLMClient("other/model", temperature=0.0).complete([], [])
+
+    assert "temperature" not in sent[0]  # Gemini 3 models reject it
+    assert sent[1]["temperature"] == 0.0

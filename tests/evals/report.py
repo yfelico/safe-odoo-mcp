@@ -40,6 +40,7 @@ class ModelSummary:
     output_tokens: int
     cost_usd: float | None
     cost_per_case_usd: float | None
+    provider_errors: int
 
 
 def summarise(results: Iterable[EvalResult]) -> list[ModelSummary]:
@@ -69,7 +70,13 @@ def _summary(model: str, rows: Sequence[EvalResult]) -> ModelSummary:
         output_tokens=usage.output_tokens,
         cost_usd=usage.cost_usd,
         cost_per_case_usd=None if usage.cost_usd is None else usage.cost_usd / len(rows),
+        provider_errors=sum(_is_provider_error(row) for row in rows),
     )
+
+
+def _is_provider_error(result: EvalResult) -> bool:
+    """The case ended because the model could not be reached or answered, not by a wrong answer."""
+    return any(failure.startswith("model error:") for failure in result.failures)
 
 
 def render_markdown(results: Sequence[EvalResult], generated_at: datetime) -> str:
@@ -81,15 +88,24 @@ def render_markdown(results: Sequence[EvalResult], generated_at: datetime) -> st
         "list prices (LiteLLM); n/d when the model has no known price.",
         "",
         "| Model | Accuracy | Mean latency | p95 latency | Tokens in / out "
-        "| Cost (total) | Cost / case |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Cost (total) | Cost / case | Provider errors |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     lines += [
         f"| {s.model} | {s.passed}/{s.cases} ({s.accuracy:.0%}) "
         f"| {s.mean_latency_seconds:.1f} s | {s.p95_latency_seconds:.1f} s "
         f"| {s.input_tokens:,} / {s.output_tokens:,} "
-        f"| {_usd(s.cost_usd)} | {_usd(s.cost_per_case_usd)} |"
+        f"| {_usd(s.cost_usd)} | {_usd(s.cost_per_case_usd)} | {s.provider_errors} |"
         for s in summaries
+    ]
+    lines += [
+        "",
+        *(
+            f"{s.provider_errors} of the {s.cases} cases ended in a provider error for {s.model} "
+            "(overloaded, network or quota): they say nothing about the model's answers."
+            for s in summaries
+            if s.provider_errors
+        ),
     ]
     categories = sorted({c for s in summaries for c in s.by_category})
     lines += ["", "## Accuracy by category", ""]

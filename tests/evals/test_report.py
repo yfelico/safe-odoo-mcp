@@ -101,3 +101,19 @@ def test_usage_adds_up_and_unknown_cost_is_contagious() -> None:
 
     assert total == Usage(4, 6, 0.75)
     assert (Usage(1, 1, None) + Usage(1, 1, 0.5)).cost_usd is None
+
+
+def test_provider_errors_are_counted_apart_from_wrong_answers() -> None:
+    results = [
+        result("a", "c1"),
+        result("a", "c2", passed=False, failures=("model error: ServiceUnavailableError: 503",)),
+        result("a", "c3", passed=False, failures=("amount 5 not found",)),
+    ]
+
+    (summary,) = summarise(results)
+    text = render_markdown(results, NOW)
+
+    assert summary.provider_errors == 1
+    assert summary.passed == 1
+    assert "Provider errors" in text
+    assert "1 of the 3 cases ended in a provider error" in text

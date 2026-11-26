@@ -6,7 +6,7 @@ from collections.abc import Callable
 from tests.evals.agent import LLM, LLMReply, LLMToolCall
 from tests.evals.turn import Usage
 
-DEFAULT_RETRIES = 3
+DEFAULT_RETRIES = 6
 DEFAULT_TIMEOUT_SECONDS = 90.0
 SECONDS_PER_MINUTE = 60.0
 
@@ -31,7 +31,8 @@ def reply_from_response(response: object, cost_usd: float | None) -> LLMReply:
 
 
 class LiteLLMClient:
-    def __init__(self, model: str, *, temperature: float = 0.0) -> None:
+    # Gemini 3 models reject the temperature parameter, so it is only sent when set.
+    def __init__(self, model: str, *, temperature: float | None = None) -> None:
         self._model = model
         self._temperature = temperature
 
@@ -40,13 +41,16 @@ class LiteLLMClient:
     ) -> LLMReply:
         import litellm  # noqa: PLC0415 - slow to import: only when a real model is used
 
+        options: dict[str, object] = {}
+        if self._temperature is not None:
+            options["temperature"] = self._temperature
         response = litellm.completion(
             model=self._model,
             messages=messages,
             tools=tools,
-            temperature=self._temperature,
             num_retries=DEFAULT_RETRIES,
             timeout=DEFAULT_TIMEOUT_SECONDS,
+            **options,
         )
         try:
             cost: float | None = litellm.completion_cost(completion_response=response)
