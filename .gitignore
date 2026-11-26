@@ -12,3 +12,6 @@ htmlcov/
 dist/
 build/
 *.egg-info/
+
+# Raw eval runs (docs/evals-report.md is the published summary)
+tests/evals/reports/

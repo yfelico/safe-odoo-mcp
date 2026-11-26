@@ -17,8 +17,10 @@ safe-odoo-mcp = "safe_odoo_mcp.server:main"
 
 [dependency-groups]
 dev = [
+    "litellm==1.110.0",
     "mypy>=1.13",
     "pytest>=8.3",
+    "pyyaml>=6.0",
     "ruff>=0.8",
 ]
 
@@ -55,3 +57,16 @@ max-complexity = 10
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+
+[tool.uv]
+# Same versions as the odoo-ai-assistant lock, so the eval dependencies (litellm) install
+# from the local cache on a slow connection; they are dev-only.
+constraint-dependencies = [
+    "boto3==1.44.5",
+    "botocore==1.44.5",
+    "charset-normalizer==3.5.2",
+    "filelock==4.2.12",
+    "openai==3.55.1",
+    "pyyaml==6.0.3",
+    "regex==2026.11.18",
+]
