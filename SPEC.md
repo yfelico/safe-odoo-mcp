@@ -129,16 +129,19 @@ CI en cada push: `ruff check`, `ruff format --check`, `mypy` y las pruebas unita
 safe-odoo-mcp/
 ├── src/safe_odoo_mcp/
 │   ├── domain/
-│   │   ├── models.py        # entidades y modelos de entrada/salida
-│   │   └── ports.py         # ERPGateway (Protocol)
+│   │   ├── models.py        # entidades y errores
+│   │   ├── ports.py         # ERPGateway (Protocol)
+│   │   └── write_policy.py  # off · elicitation · client
 │   ├── tools/               # una función por herramienta; sin dependencias de MCP
 │   ├── adapters/
 │   │   ├── odoo_json2.py
 │   │   └── fake_erp.py
-│   ├── write_policy.py      # off · elicitation · client
+│   ├── auth/                # fase 5: almacén de tokens, cifrado, verificador, principal
 │   ├── audit.py
 │   ├── config.py            # pydantic-settings
-│   └── server.py            # MCPServer: registro de herramientas y transportes
+│   ├── server.py            # MCPServer: registro de herramientas (stdio)
+│   ├── http_app.py          # fase 5: Streamable HTTP con token por usuario
+│   └── cli.py               # serve, token, master-key; stdio por defecto
 ├── tests/
 │   ├── unit/
 │   ├── contract/
@@ -146,15 +149,20 @@ safe-odoo-mcp/
 │   ├── protocol/
 │   └── evals/
 ├── docker/
-│   ├── docker-compose.yml   # perfiles odoo19 y odoo20
+│   ├── docker-compose.yml   # perfiles odoo19, odoo20 y remote
+│   ├── Dockerfile           # servidor remoto
+│   ├── Caddyfile            # TLS delante del servidor
 │   └── init_odoo.sh         # base demo + usuario de prueba con API key
 ├── docs/
 │   ├── clients.md           # cómo conectarlo a Claude Code y Claude Desktop
-│   └── security.md          # modelo de amenazas y política de escritura
+│   ├── remote.md            # servidor remoto con Docker y tokens
+│   ├── security.md          # modelo de amenazas y política de escritura
+│   └── evals-report.md      # resultados de las evals
 ├── .env.example
 ├── pyproject.toml
 ├── CLAUDE.md
 ├── SPEC.md
+├── LICENSE
 └── README.md
 ```
 
@@ -206,4 +214,5 @@ safe-odoo-mcp/
 
 - README: el problema en una frase, un GIF de la demo en Claude Desktop o Claude Code, el diagrama, cómo instalarlo y conectarlo, la tabla comparativa del punto 1, los resultados de las evals y las limitaciones conocidas.
 - Licencia MIT.
-- Opcional: publicarlo en el registro oficial de servidores MCP.
+- Opcional: publicarlo en el registro oficial de servidores MCP (fuera de alcance por decisión: no se publica el paquete).
+- GIF de la demo: sustituido por un intercambio real tomado de las evals; queda pendiente grabar el GIF.
