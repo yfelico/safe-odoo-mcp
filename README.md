@@ -128,8 +128,9 @@ report, method and corrections: [docs/evals-report.md](docs/evals-report.md).
 
 ## Known limitations
 
-- **Odoo 20:** the contract and integration tests pass against it, but the remote server was only tried with
-  Odoo 19, the evals only ran on Odoo 19 data, and the official `odoo:20` image has not been verified.
+- **Odoo 20:** the contract and integration tests pass against it, and the remote server was tried end to end
+  against Odoo 20 (tokens, reads, accepted and declined drafts, idempotent retry, both protocol modes). The evals
+  only ran on Odoo 19 data, and the official `odoo:20` image has not been verified (a locally built image was used).
 - **Evals:** one pass per case, two models of one provider, a small demo database, and a simulated user for the
   confirmation step.
 - **No OAuth.** Remote mode needs a client that can send a static `Authorization` header. Remote connectors that only
