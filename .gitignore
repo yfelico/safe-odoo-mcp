@@ -15,3 +15,7 @@ build/
 
 # Raw eval runs (docs/evals-report.md is the published summary)
 tests/evals/reports/
+
+# Token store of the remote transport
+data/
+docker/secrets/

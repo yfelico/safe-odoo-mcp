@@ -50,7 +50,50 @@ services:
     volumes:
       - odoo20-data:/var/lib/odoo
 
+  # Remote MCP server (Streamable HTTP) and its TLS proxy. Only Caddy publishes a port.
+  # Setup: docs/remote.md.
+  mcp:
+    profiles: ["remote"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    environment:
+      ODOO_URL: ${MCP_ODOO_URL:-http://odoo19:8069}
+      ODOO_DB: ${ODOO_DB:-demo}
+      ODOO_MCP_WRITE_MODE: ${ODOO_MCP_WRITE_MODE:-off}
+      ODOO_MCP_MASTER_KEY_FILE: /run/secrets/mcp_master_key
+      ODOO_MCP_ALLOWED_HOSTS: ${MCP_PUBLIC_HOST:-localhost},${MCP_PUBLIC_HOST:-localhost}:*
+      ODOO_MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+      ODOO_MCP_RATE_LIMIT_PER_MINUTE: ${MCP_RATE_LIMIT_PER_MINUTE:-60}
+    secrets:
+      - mcp_master_key
+    volumes:
+      - mcp-data:/data
+    restart: unless-stopped
+
+  caddy:
+    profiles: ["remote"]
+    image: caddy:2
+    depends_on:
+      mcp:
+        condition: service_healthy
+    environment:
+      MCP_PUBLIC_HOST: ${MCP_PUBLIC_HOST:-localhost}
+      MCP_TLS: ${MCP_TLS:-internal}
+    ports:
+      - "${MCP_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    restart: unless-stopped
+
+secrets:
+  mcp_master_key:
+    file: ./secrets/master.key
+
 volumes:
+  mcp-data:
+  caddy-data:
   db-data:
   odoo-data:
   odoo20-data:

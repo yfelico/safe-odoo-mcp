@@ -1,0 +1,13 @@
+# TLS terminator in front of the MCP server (profile "remote").
+#
+# Local test: MCP_PUBLIC_HOST=localhost and MCP_TLS=internal (Caddy's own CA; your client
+# must trust it). Production: MCP_PUBLIC_HOST=mcp.example.com and MCP_TLS=you@example.com,
+# so Caddy gets a Let's Encrypt certificate (ports 80 and 443 must reach it).
+{$MCP_PUBLIC_HOST:localhost} {
+	tls {$MCP_TLS:internal}
+
+	# The MCP endpoint streams: do not buffer it.
+	reverse_proxy mcp:8000 {
+		flush_interval -1
+	}
+}

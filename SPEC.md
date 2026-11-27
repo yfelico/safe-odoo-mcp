@@ -193,8 +193,14 @@ safe-odoo-mcp/
 ### Fase 5: Remoto
 
 - Transporte Streamable HTTP.
-- Autenticación por usuario. Antes de implementarla, se presenta una propuesta: autorización OAuth según la especificación de MCP, o un token por usuario asociado a su API key de Odoo. Se decide antes de codificar.
-- Despliegue con Docker.
+- Autenticación por usuario. **Decisión:** token por usuario asociado a su API key de Odoo (no OAuth).
+  - El token (`somcp_` + 256 bits) se muestra una sola vez; el almacén (SQLite) guarda solo su SHA-256 y la API key de Odoo cifrada con Fernet (clave maestra por entorno o fichero de secreto). Sin caducidad: se revoca a mano.
+  - Se implementa como `TokenVerifier` del SDK; OAuth queda como ampliación futura (los conectores remotos que solo hablan OAuth no se soportan).
+  - Cada petición usa un gateway con la API key de su usuario. Scopes `odoo:read` (por defecto) y `odoo:draft`; escribir exige el scope además del modo de escritura del servidor.
+  - CLI: `safe-odoo-mcp token create|list|revoke` y `serve`. La API key se pide por entrada oculta, nunca por argumento.
+  - Seguridad HTTP: escucha en 127.0.0.1 por defecto, protección contra DNS rebinding, límite de tamaño y de peticiones por token (60/min), estado de elicitation sellado y ligado al usuario.
+  - La auditoría añade `token_id`; nunca se registran tokens ni API keys.
+- Despliegue con Docker: `Dockerfile` no root, perfil `remote` en el compose con Caddy (TLS) delante del servidor y volumen para el almacén.
 
 ### Fase 6: Presentación
 

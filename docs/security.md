@@ -61,13 +61,27 @@ If posting the note fails, the draft still exists and the response says `attribu
 One JSON line per tool call on **stderr** (stdout carries the protocol):
 
 ```json
-{"tool": "create_draft_quotation", "user": "MCP Test User", "outcome": "rejected", "rows": null, "arg_chars": 17, "duration_ms": 412}
+{"tool": "create_draft_quotation", "user": "MCP Test User", "token_id": null, "outcome": "rejected", "rows": null, "arg_chars": 17, "duration_ms": 412}
 ```
 
 - `outcome` is `ok`, `error` or `rejected` (the user or the client did not confirm).
 - `rows` is the number of results; `arg_chars` is the length of the free-text arguments.
 - **Never the content**: no argument values, customer names or amounts. Only IDs, counts and lengths.
-- `user` is the Odoo user behind the API key (looked up once; `null` if Odoo cannot answer).
+- `user` is the Odoo user behind the API key (looked up once; `null` if Odoo cannot answer). Over HTTP it is the label given to the token.
+- `token_id` identifies the MCP token in the remote transport (`null` over stdio). Never the token itself, never an Odoo key.
+
+## Remote transport
+
+`safe-odoo-mcp serve` exposes the same tools over Streamable HTTP. Setup is in [remote.md](remote.md); this is the security model.
+
+- **One token per user.** Each token (`somcp_` + 256 random bits) is tied to the Odoo API key of one user, so every request runs with *that user's* Odoo permissions. Tokens never expire: revoke them with `token revoke`, which applies on the next request and leaves the Odoo key untouched.
+- **At rest.** The store (SQLite) keeps only the SHA-256 of each token and the Odoo key encrypted with Fernet. The master key comes from `ODOO_MCP_MASTER_KEY` or a secret file and must not live in the data volume: whoever holds both the file and the master key can read every user's Odoo key.
+- **In the CLI.** The Odoo key is read hidden (never an argument, so it stays out of shell history) and checked against Odoo before anything is stored. The token is shown once.
+- **Scopes.** `odoo:read` (default) and `odoo:draft`. `create_draft_quotation` needs `odoo:draft` *and* a server write mode other than `off`; a token without the scope is rejected before the user is asked anything.
+- **HTTP hardening.** 401 with no detail for a missing, wrong or revoked token; DNS-rebinding protection (allowed Host and Origin lists); request size limit; sliding-window rate limit per token (429). Unauthenticated requests are not rate limited, so put limits at the proxy too.
+- **Elicitation state** that travels through the client (protocol 2026-07-28) is sealed with AES-256-GCM and bound to the authenticated token, so one user cannot replay another's.
+- **TLS** is terminated by Caddy; the MCP container publishes no port. Without a proxy, the bearer token would travel in clear text.
+- **Known limits.** A leaked token acts as its user until revoked (keep scopes minimal). The server cannot tell if an Odoo key was revoked in Odoo until a call fails. Clients that only speak OAuth (remote connectors of Claude Desktop and claude.ai) are not supported.
 
 ## Odoo side
 

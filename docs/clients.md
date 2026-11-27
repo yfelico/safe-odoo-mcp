@@ -52,6 +52,14 @@ Add to `claude_desktop_config.json`:
 }
 ```
 
+## Remote (HTTP)
+
+For a shared server with one token per person, see [remote.md](remote.md). With Claude Code:
+
+```bash
+claude mcp add --transport http safe-odoo https://localhost:8443/mcp --header "Authorization: Bearer somcp_..."
+```
+
 ## Tools
 
 The six read tools are read-only (`readOnlyHint`), validate their input and cap their results.

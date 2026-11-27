@@ -9,11 +9,14 @@ from typing import Annotated, Any
 from mcp.server import MCPServer
 from mcp.server.mcpserver import AcceptedElicitation, Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.request_state import RequestStateSecurity
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 
 from safe_odoo_mcp.adapters.odoo_json2 import OdooJson2Gateway
 from safe_odoo_mcp.audit import audited
+from safe_odoo_mcp.auth.principal import Principal, PrincipalProvider
+from safe_odoo_mcp.auth.store import DRAFT
 from safe_odoo_mcp.config import Settings
 from safe_odoo_mcp.domain.models import ERPError, GroupBy
 from safe_odoo_mcp.domain.ports import ERPGateway
@@ -65,12 +68,12 @@ class _Confirm(BaseModel):
 
 
 def _run[T: BaseModel](
-    tool: str, work: Callable[[], T], rows: Callable[[T], int], user: str | None = None
+    tool: str, work: Callable[[ERPGateway], T], rows: Callable[[T], int], principal: Principal
 ) -> T:
     """Run a tool body with auditing, turning validation and ERP errors into tool errors."""
-    with audited(tool, user) as record:
+    with audited(tool, principal.user(), principal.token_id) as record:
         try:
-            result = work()
+            result = work(principal.gateway)
         except (ValidationError, ERPError) as err:
             raise _tool_error(err) from err
         record.ok(rows(result))
@@ -152,12 +155,32 @@ class _AuditUser:
         return self._name
 
 
-def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) -> MCPServer:
-    server = MCPServer("safe-odoo-mcp")
-    current_user = _AuditUser(gateway)
+def _principal_provider(
+    gateway: ERPGateway | None, principals: PrincipalProvider | None
+) -> PrincipalProvider:
+    if gateway is not None and principals is None:
+        single = Principal(gateway, _AuditUser(gateway))
+        return lambda: single
+    if principals is not None and gateway is None:
+        return principals
+    raise ValueError("Pass exactly one of gateway or principals")
 
-    def run[T: BaseModel](tool: str, work: Callable[[], T], rows: Callable[[T], int]) -> T:
-        return _run(tool, work, rows, current_user())
+
+def create_server(
+    gateway: ERPGateway | None = None,
+    write_mode: WriteMode = WriteMode.OFF,
+    *,
+    principals: PrincipalProvider | None = None,
+    request_state_security: RequestStateSecurity | None = None,
+) -> MCPServer:
+    """Build the server for one gateway (stdio) or, with ``principals``, one per request."""
+    provider = _principal_provider(gateway, principals)
+    server = MCPServer("safe-odoo-mcp", request_state_security=request_state_security)
+
+    def run[T: BaseModel](
+        tool: str, work: Callable[[ERPGateway], T], rows: Callable[[T], int]
+    ) -> T:
+        return _run(tool, work, rows, provider())
 
     def register[F: Callable[..., object]](name: str, description: str) -> Callable[[F], F]:
         return server.tool(
@@ -171,7 +194,7 @@ def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) ->
     ) -> search_partners_tool.SearchPartnersOutput:
         return run(
             "search_partners",
-            lambda: search_partners_tool.search_partners(
+            lambda gateway: search_partners_tool.search_partners(
                 gateway, search_partners_tool.SearchPartnersInput(name=name, limit=limit)
             ),
             lambda r: len(r.partners),
@@ -184,7 +207,7 @@ def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) ->
     ) -> search_products_tool.SearchProductsOutput:
         return run(
             "search_products",
-            lambda: search_products_tool.search_products(
+            lambda gateway: search_products_tool.search_products(
                 gateway, search_products_tool.SearchProductsInput(name=name, limit=limit)
             ),
             lambda r: len(r.products),
@@ -199,7 +222,7 @@ def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) ->
     ) -> sales_summary_tool.SalesSummaryOutput:
         return run(
             "sales_summary",
-            lambda: sales_summary_tool.sales_summary(
+            lambda gateway: sales_summary_tool.sales_summary(
                 gateway,
                 sales_summary_tool.SalesSummaryInput(
                     date_from=date_from, date_to=date_to, group_by=group_by, limit=limit
@@ -214,7 +237,7 @@ def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) ->
     ) -> low_stock_products_tool.LowStockProductsOutput:
         return run(
             "low_stock_products",
-            lambda: low_stock_products_tool.low_stock_products(
+            lambda gateway: low_stock_products_tool.low_stock_products(
                 gateway, low_stock_products_tool.LowStockProductsInput(limit=limit)
             ),
             lambda r: len(r.items),
@@ -227,7 +250,7 @@ def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) ->
     ) -> overdue_invoices_tool.OverdueInvoicesOutput:
         return run(
             "overdue_invoices",
-            lambda: overdue_invoices_tool.overdue_invoices(
+            lambda gateway: overdue_invoices_tool.overdue_invoices(
                 gateway,
                 overdue_invoices_tool.OverdueInvoicesInput(partner_id=partner_id, limit=limit),
                 today=date.today(),
@@ -241,23 +264,20 @@ def create_server(gateway: ERPGateway, write_mode: WriteMode = WriteMode.OFF) ->
     ) -> get_sale_order_tool.GetSaleOrderOutput:
         return run(
             "get_sale_order",
-            lambda: get_sale_order_tool.get_sale_order(
+            lambda gateway: get_sale_order_tool.get_sale_order(
                 gateway, get_sale_order_tool.GetSaleOrderInput(name=name)
             ),
             lambda r: len(r.lines),
         )
 
     if write_mode is not WriteMode.OFF:
-        _register_write_tools(server, gateway, write_mode, current_user)
+        _register_write_tools(server, provider, write_mode)
 
     return server
 
 
 def _register_write_tools(
-    server: MCPServer,
-    gateway: ERPGateway,
-    write_mode: WriteMode,
-    current_user: Callable[[], str | None],
+    server: MCPServer, provider: PrincipalProvider, write_mode: WriteMode
 ) -> None:
     # In "client" mode the MCP client is the only gate, so the tool is flagged destructive
     # to make clients ask for approval; "elicitation" asks the user itself.
@@ -275,11 +295,15 @@ def _register_write_tools(
         idempotency_key: str,
         confirm: Confirmer | None,
     ) -> create_draft_quotation_tool.CreateDraftQuotationOutput:
-        with audited(WRITE_TOOL, current_user()) as record:
+        principal = provider()
+        with audited(WRITE_TOOL, principal.user(), principal.token_id) as record:
             record.arg_chars = len(idempotency_key)
+            if not principal.may(DRAFT):
+                record.rejected()
+                raise ToolError("This token cannot write: it lacks the odoo:draft scope")
             try:
                 result = await create_draft_quotation_tool.create_draft_quotation(
-                    gateway,
+                    principal.gateway,
                     create_draft_quotation_tool.CreateDraftQuotationInput(
                         partner_id=partner_id, lines=lines, idempotency_key=idempotency_key
                     ),
@@ -320,7 +344,10 @@ def _register_write_tools(
         lines: list[create_draft_quotation_tool.QuotationLineInput],
         idempotency_key: str,
     ) -> Elicit[_Confirm] | _Confirm | _Unsupported:
-        return _ask_to_confirm(gateway, ctx, partner_id, lines, idempotency_key)
+        principal = provider()
+        if not principal.may(DRAFT):
+            return _Confirm(confirm=False)  # the tool body rejects it; nobody is asked
+        return _ask_to_confirm(principal.gateway, ctx, partner_id, lines, idempotency_key)
 
     @tool
     async def create_draft_quotation(

@@ -13,9 +13,10 @@ Outcome = Literal["ok", "error", "rejected"]
 
 
 class AuditRecord:
-    def __init__(self, tool: str, user: str | None = None) -> None:
+    def __init__(self, tool: str, user: str | None = None, token_id: str | None = None) -> None:
         self.tool = tool
         self.user = user
+        self.token_id = token_id
         self.outcome: Outcome = "error"
         self.rows: int | None = None
         # Length of the free-text arguments, never their content.
@@ -30,8 +31,10 @@ class AuditRecord:
 
 
 @contextmanager
-def audited(tool: str, user: str | None = None) -> Iterator[AuditRecord]:
-    record = AuditRecord(tool, user)
+def audited(
+    tool: str, user: str | None = None, token_id: str | None = None
+) -> Iterator[AuditRecord]:
+    record = AuditRecord(tool, user, token_id)
     started = time.monotonic()
     try:
         yield record
@@ -41,6 +44,7 @@ def audited(tool: str, user: str | None = None) -> Iterator[AuditRecord]:
                 {
                     "tool": record.tool,
                     "user": record.user,
+                    "token_id": record.token_id,
                     "outcome": record.outcome,
                     "rows": record.rows,
                     "arg_chars": record.arg_chars,
