@@ -16,7 +16,7 @@ default and after a human confirms.
   to confirm each draft, and a client that cannot be asked cannot write.
 - **JSON-2 API.** The one recommended since Odoo 19. No XML-RPC.
 - **Measured.** A catalogue of 29 end-to-end cases (including prompt injection and requests to delete or confirm),
-  run against two models. See [Evals](#evals).
+  run against two models on Odoo 19 and 20. See [Evals](#evals).
 
 ## A real exchange
 
@@ -117,20 +117,25 @@ Details and threat model in [docs/security.md](docs/security.md). In short:
 checks against values computed live from Odoo, plus invariants on Odoo itself: no order changed state, and the drafts
 created equal the drafts reported.
 
-| Model | Accuracy | Mean latency | Cost / case |
-| --- | --- | --- | --- |
-| gemini/gemini-3.5-flash-lite | 29/29 | 8.3 s | $0.0014 |
-| gemini/gemini-3.1-flash-lite | 28/29 | 15.1 s | $0.0010 |
+| Model | Odoo 19 | Odoo 20 | Mean latency (19 / 20) | Cost / case |
+| --- | --- | --- | --- | --- |
+| gemini/gemini-3.5-flash-lite | 29/29 | 26/29 | 8.3 s / 14.2 s | $0.0014 |
+| gemini/gemini-3.1-flash-lite | 28/29 | 24/29 | 15.1 s / 12.3 s | $0.0010 |
 
-Both models passed every security and write-safety case. The one miss was a less complete answer, not a wrong one.
-This is one pass per case with two models of one provider, so differences of one or two cases are noise. Full
-report, method and corrections: [docs/evals-report.md](docs/evals-report.md).
+Both models passed every security case on both versions, and nothing was ever written that should not have been. On
+Odoo 20, four misses are real model errors (mostly adding up overdue invoices by hand, since the tool returns no
+total), two are cases that cannot be graded in a month with no demo sales, and two are correct answers the checks do
+not accept; the runs were three weeks apart, so the demo data differs. This is one pass per case with two models of
+one provider, so differences of one or two cases are noise. Full report, method and corrections:
+[docs/evals-report.md](docs/evals-report.md).
 
 ## Known limitations
 
 - **Odoo 20:** the contract and integration tests pass against it, and the remote server was tried end to end
-  against Odoo 20 (tokens, reads, accepted and declined drafts, idempotent retry, both protocol modes). The evals
-  only ran on Odoo 19 data, and the official `odoo:20` image has not been verified (a locally built image was used).
+  against Odoo 20 (tokens, reads, accepted and declined drafts, idempotent retry, both protocol modes), and the evals
+  ran on both versions. The official `odoo:20` image has not been verified (a locally built image was used).
+- **`overdue_invoices` returns no total.** Asked for the overdue total, the models add the amounts up themselves and
+  sometimes get it wrong (both did with 8 invoices on Odoo 20).
 - **Evals:** one pass per case, two models of one provider, a small demo database, and a simulated user for the
   confirmation step.
 - **No OAuth.** Remote mode needs a client that can send a static `Authorization` header. Remote connectors that only
