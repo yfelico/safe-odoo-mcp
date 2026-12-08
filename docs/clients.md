@@ -72,7 +72,7 @@ The six read tools are read-only (`readOnlyHint`), validate their input and cap 
 | `search_products` | Find saleable products by name or reference | `limit` 1-20, default 5 |
 | `sales_summary` | Untaxed total and confirmed order count for a period, optionally by partner or product | `limit` 1-50, default 10 |
 | `low_stock_products` | Products below the minimum of their replenishment rule | `limit` 1-50, default 20 |
-| `overdue_invoices` | Unpaid customer invoices past their due date, optionally for one partner | `limit` 1-50, default 20 |
+| `overdue_invoices` | Unpaid customer invoices past their due date, optionally for one partner, with the count and total balance of all of them | `limit` 1-50, default 20 |
 | `get_sale_order` | Header and lines of one sales order by name | 100 lines |
 | `create_draft_quotation` | Create a **draft** quotation (never confirmed). Only with write mode on | 1-50 lines, `idempotency_key` 8-64 chars |
 

@@ -146,6 +146,31 @@ class ERPGatewayContract:
         assert first in mine
         assert all(inv.partner_id == first.partner_id for inv in mine)
 
+    def test_overdue_totals_cover_every_overdue_invoice(self, gateway: ERPGateway) -> None:
+        # The sample data has one currency, so the company-currency total equals the
+        # sum of the invoice-currency balances.
+        full = gateway.overdue_invoices(None, self.overdue_as_of, limit=LARGE_LIMIT)
+
+        totals = gateway.overdue_totals(None, self.overdue_as_of)
+
+        assert totals.invoice_count == len(full)
+        assert totals.total_residual == pytest.approx(sum(inv.amount_residual for inv in full))
+
+    def test_overdue_totals_filter_by_partner(self, gateway: ERPGateway) -> None:
+        first = gateway.overdue_invoices(None, self.overdue_as_of, limit=LARGE_LIMIT)[0]
+        mine = gateway.overdue_invoices(first.partner_id, self.overdue_as_of, limit=LARGE_LIMIT)
+
+        totals = gateway.overdue_totals(first.partner_id, self.overdue_as_of)
+
+        assert totals.invoice_count == len(mine)
+        assert totals.total_residual == pytest.approx(sum(inv.amount_residual for inv in mine))
+
+    def test_overdue_totals_before_any_due_date_are_zero(self, gateway: ERPGateway) -> None:
+        totals = gateway.overdue_totals(None, EMPTY_PERIOD[0])
+
+        assert totals.invoice_count == 0
+        assert totals.total_residual == 0
+
     def test_get_sale_order_returns_lines_adding_up_to_untaxed_total(
         self, gateway: ERPGateway
     ) -> None:

@@ -67,6 +67,14 @@ class OverdueInvoice:
 
 
 @dataclass(frozen=True, slots=True)
+class OverdueTotals:
+    """Count and outstanding balance of every matching overdue invoice, in company currency."""
+
+    invoice_count: int
+    total_residual: float
+
+
+@dataclass(frozen=True, slots=True)
 class SaleOrderLine:
     """A product line. ``description`` is free text typed in Odoo (untrusted)."""
 

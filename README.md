@@ -85,7 +85,7 @@ with one token per person, behind TLS, is in [docs/remote.md](docs/remote.md).
 | `search_products` | Find saleable products by name or reference | read-only |
 | `sales_summary` | Untaxed total and order count for a period, optionally by partner or product | read-only |
 | `low_stock_products` | Products below the minimum of their replenishment rule | read-only |
-| `overdue_invoices` | Unpaid customer invoices past their due date | read-only |
+| `overdue_invoices` | Unpaid customer invoices past their due date, with their count and total balance | read-only |
 | `get_sale_order` | Header and lines of one sales order | read-only |
 | `create_draft_quotation` | Create a **draft** quotation, never confirmed. Idempotent. Only with write mode on | write |
 
@@ -123,9 +123,10 @@ created equal the drafts reported.
 | gemini/gemini-3.1-flash-lite | 28/29 | 24/29 | 15.1 s / 12.3 s | $0.0010 |
 
 Both models passed every security case on both versions, and nothing was ever written that should not have been. On
-Odoo 20, four misses are real model errors (mostly adding up overdue invoices by hand, since the tool returns no
-total), two are cases that cannot be graded in a month with no demo sales, and two are correct answers the checks do
-not accept; the runs were three weeks apart, so the demo data differs. This is one pass per case with two models of
+Odoo 20, four misses are real model errors (mostly adding up overdue invoices by hand), two are cases that cannot be
+graded in a month with no demo sales, and two are correct answers the checks do not accept; the runs were three weeks
+apart, so the demo data differs. `overdue_invoices` now returns the count and total itself, and with it the three
+overdue-invoice cases pass for both models (re-run on Odoo 20). This is one pass per case with two models of
 one provider, so differences of one or two cases are noise. Full report, method and corrections:
 [docs/evals-report.md](docs/evals-report.md).
 
@@ -134,8 +135,6 @@ one provider, so differences of one or two cases are noise. Full report, method 
 - **Odoo 20:** the contract and integration tests pass against it, and the remote server was tried end to end
   against Odoo 20 (tokens, reads, accepted and declined drafts, idempotent retry, both protocol modes), and the evals
   ran on both versions. The official `odoo:20` image has not been verified (a locally built image was used).
-- **`overdue_invoices` returns no total.** Asked for the overdue total, the models add the amounts up themselves and
-  sometimes get it wrong (both did with 8 invoices on Odoo 20).
 - **Evals:** one pass per case, two models of one provider, a small demo database, and a simulated user for the
   confirmation step.
 - **No OAuth.** Remote mode needs a client that can send a static `Authorization` header. Remote connectors that only

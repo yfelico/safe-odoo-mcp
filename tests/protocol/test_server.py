@@ -146,6 +146,10 @@ async def test_search_products_low_stock_and_overdue_return_structured_content(
     assert low.structured_content["items"][0]["product_id"] == 10
     assert overdue.structured_content is not None
     assert overdue.structured_content["invoices"][0]["name"] == "INV/1"
+    assert overdue.structured_content["invoice_count"] == len(
+        overdue.structured_content["invoices"]
+    )
+    assert "total_residual" in overdue.structured_content
 
 
 async def test_get_sale_order_isolates_free_text_in_untrusted_text(erp: FakeERP) -> None:

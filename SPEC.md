@@ -81,7 +81,7 @@ Todas tienen un modelo Pydantic de entrada, límites de resultados y **salida es
 | `search_products` | `name: str`, `limit: int = 5` (máx. 20) | id, nombre, referencia, precio, unidad | Lectura |
 | `sales_summary` | `date_from`, `date_to`, `group_by: none \| partner \| product`, `limit: int = 10` | total sin impuestos y número de pedidos confirmados, en moneda de la compañía | Lectura |
 | `low_stock_products` | `limit: int = 20` | producto, disponible, mínimo de la regla | Lectura |
-| `overdue_invoices` | `partner_id: int \| None`, `limit: int = 20` (máx. 50) | número, cliente, vencimiento, saldo y total | Lectura |
+| `overdue_invoices` | `partner_id: int \| None`, `limit: int = 20` (máx. 50) | número, cliente, vencimiento, saldo y total de cada factura; número de facturas y saldo total pendiente (en la moneda de la compañía) de **todas** las vencidas, no solo de las listadas | Lectura |
 | `get_sale_order` | `name: str` | cabecera y líneas (máx. 100); las descripciones de línea, en `untrusted_text` | Lectura |
 | `create_draft_quotation` | `partner_id: int`, `lines: [{product_id, quantity > 0}]` (1 a 50), `idempotency_key: str` | id y nombre del presupuesto **en estado borrador** | Escritura controlada |
 

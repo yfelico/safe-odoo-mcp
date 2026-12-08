@@ -185,6 +185,32 @@ def test_overdue_invoices_filters_by_partner(full_erp: FakeERP) -> None:
     result = overdue_invoices(full_erp, OverdueInvoicesInput(partner_id=DECO.id), today=TODAY)
 
     assert result.invoices == []
+    assert (result.invoice_count, result.total_residual) == (0, 0.0)
+
+
+def _overdue_erp(*residuals: float) -> FakeERP:
+    invoices = [
+        FakeInvoice(
+            OverdueInvoice(i, f"INV/{i}", AZURE.id, AZURE.name, date(2026, 1, i), residual, 99.0)
+        )
+        for i, residual in enumerate(residuals, start=1)
+    ]
+    return FakeERP([AZURE], [], invoices=invoices)
+
+
+def test_overdue_invoices_returns_the_total_so_the_model_need_not_add_up() -> None:
+    result = overdue_invoices(_overdue_erp(10.5, 21.0, 31.5), OverdueInvoicesInput(), today=TODAY)
+
+    assert (result.invoice_count, result.total_residual) == (3, 63.0)
+
+
+def test_overdue_totals_cover_invoices_left_out_by_the_limit() -> None:
+    result = overdue_invoices(
+        _overdue_erp(10.0, 10.0, 10.0), OverdueInvoicesInput(limit=1), today=TODAY
+    )
+
+    assert [i.name for i in result.invoices] == ["INV/1"]
+    assert (result.invoice_count, result.total_residual) == (3, 30.0)
 
 
 @pytest.mark.parametrize("partner_id", [0, -3])

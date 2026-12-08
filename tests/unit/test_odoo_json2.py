@@ -362,6 +362,38 @@ def test_overdue_invoices_without_partner_has_no_partner_filter() -> None:
     assert not any(leaf[0] == "partner_id" for leaf in domain)
 
 
+def test_overdue_totals_aggregate_in_company_currency_with_the_same_domain() -> None:
+    gateway, calls = _recording(
+        [[{"amount_residual_signed:sum": 2549.0, "__count": 2, "__extra_domain": []}]]
+    )
+
+    totals = gateway.overdue_totals(13, date(2026, 12, 1))
+
+    path, body = calls[0]
+    assert path == "/json/2/account.move/formatted_read_group"
+    assert body["domain"] == [
+        ["move_type", "=", "out_invoice"],
+        ["state", "=", "posted"],
+        ["payment_state", "in", ["not_paid", "partial"]],
+        ["invoice_date_due", "<", "2026-12-01"],
+        ["partner_id", "child_of", 13],
+    ]
+    assert body["groupby"] == []
+    assert body["aggregates"] == ["amount_residual_signed:sum", "__count"]
+    assert (totals.invoice_count, totals.total_residual) == (2, 2549.0)
+
+
+def test_overdue_totals_without_invoices_are_zero() -> None:
+    # Odoo answers an empty aggregate with a count of 0 and a sum of False.
+    gateway, _ = _recording(
+        [[{"amount_residual_signed:sum": False, "__count": 0, "__extra_domain": []}]]
+    )
+
+    totals = gateway.overdue_totals(None, date(2026, 12, 1))
+
+    assert (totals.invoice_count, totals.total_residual) == (0, 0.0)
+
+
 def test_get_sale_order_reads_header_and_product_lines() -> None:
     gateway, calls = _recording(
         [

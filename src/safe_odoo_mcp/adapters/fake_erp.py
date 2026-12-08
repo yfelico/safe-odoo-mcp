@@ -11,6 +11,7 @@ from safe_odoo_mcp.domain.models import (
     GroupBy,
     LowStockItem,
     OverdueInvoice,
+    OverdueTotals,
     Partner,
     Product,
     QuotationLine,
@@ -134,7 +135,16 @@ class FakeERP:
     def overdue_invoices(
         self, partner_id: int | None, as_of: date, limit: int
     ) -> list[OverdueInvoice]:
-        overdue = [
+        overdue = self._overdue(partner_id, as_of)
+        return sorted(overdue, key=lambda inv: (inv.due_date, inv.id))[:limit]
+
+    def overdue_totals(self, partner_id: int | None, as_of: date) -> OverdueTotals:
+        # One currency here, so the invoice balance is already the company-currency one.
+        overdue = self._overdue(partner_id, as_of)
+        return OverdueTotals(len(overdue), sum(inv.amount_residual for inv in overdue))
+
+    def _overdue(self, partner_id: int | None, as_of: date) -> list[OverdueInvoice]:
+        return [
             fake.invoice
             for fake in self._invoices
             if fake.move_type == "out_invoice"
@@ -143,7 +153,6 @@ class FakeERP:
             and fake.invoice.due_date < as_of
             and partner_id in {None, fake.invoice.partner_id}
         ]
-        return sorted(overdue, key=lambda inv: (inv.due_date, inv.id))[:limit]
 
     def get_sale_order(self, name: str) -> SaleOrderDetail | None:
         order = next((o for o in self._orders if o.name.lower() == name.lower()), None)

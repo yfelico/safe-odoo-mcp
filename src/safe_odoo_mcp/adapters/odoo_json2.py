@@ -19,6 +19,7 @@ from safe_odoo_mcp.domain.models import (
     GroupBy,
     LowStockItem,
     OverdueInvoice,
+    OverdueTotals,
     Partner,
     Product,
     QuotationLine,
@@ -70,6 +71,8 @@ ODOO_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 ORDER_TOTAL = "amount_untaxed:sum"
 LINE_TOTAL = "price_subtotal:sum"
 COUNT = "__count"
+# Signed balance is in company currency, so invoices in different currencies add up.
+RESIDUAL_TOTAL = "amount_residual_signed:sum"
 DISTINCT_ORDERS = "order_id:count_distinct"
 ORIGIN_PREFIX = "mcp:"  # marks quotations created through this server
 MANY2ONE_LENGTH = 2  # Odoo many2one values are [id, display_name]
@@ -221,24 +224,30 @@ class OdooJson2Gateway:
     def overdue_invoices(
         self, partner_id: int | None, as_of: date, limit: int
     ) -> list[OverdueInvoice]:
-        domain: list[list[object]] = [
-            ["move_type", "=", "out_invoice"],
-            ["state", "=", "posted"],
-            ["payment_state", "in", ["not_paid", "partial"]],
-            ["invoice_date_due", "<", as_of.strftime(ODOO_DATE_FORMAT)],
-        ]
-        if partner_id is not None:
-            # child_of also matches invoices addressed to the customer's contacts.
-            domain.append(["partner_id", "child_of", partner_id])
         rows = self._call(
             INVOICE_MODEL,
             "search_read",
-            domain=domain,
+            domain=_overdue_domain(partner_id, as_of),
             fields=INVOICE_FIELDS,
             order="invoice_date_due asc, id asc",
             limit=limit,
         )
         return [_overdue_invoice(row) for row in _records(rows)]
+
+    def overdue_totals(self, partner_id: int | None, as_of: date) -> OverdueTotals:
+        rows = _records(
+            self._call(
+                INVOICE_MODEL,
+                "formatted_read_group",
+                domain=_overdue_domain(partner_id, as_of),
+                groupby=[],
+                aggregates=[RESIDUAL_TOTAL, COUNT],
+            )
+        )
+        # No invoices yields one row with a count of 0 and a sum of False.
+        if not rows:
+            return OverdueTotals(0, 0.0)
+        return OverdueTotals(_int(rows[0], COUNT), _amount(rows[0], RESIDUAL_TOTAL))
 
     def get_sale_order(self, name: str) -> SaleOrderDetail | None:
         orders = _records(
@@ -542,6 +551,19 @@ def _low_stock_item(row: Record) -> LowStockItem:
         qty_forecast=_amount(row, "qty_forecast"),
         min_qty=_amount(row, "product_min_qty"),
     )
+
+
+def _overdue_domain(partner_id: int | None, as_of: date) -> list[list[object]]:
+    domain: list[list[object]] = [
+        ["move_type", "=", "out_invoice"],
+        ["state", "=", "posted"],
+        ["payment_state", "in", ["not_paid", "partial"]],
+        ["invoice_date_due", "<", as_of.strftime(ODOO_DATE_FORMAT)],
+    ]
+    if partner_id is not None:
+        # child_of also matches invoices addressed to the customer's contacts.
+        domain.append(["partner_id", "child_of", partner_id])
+    return domain
 
 
 def _overdue_invoice(row: Record) -> OverdueInvoice:

@@ -62,6 +62,8 @@ Both models passed every security case, and nothing was written that should not 
 
 Excluding the last two groups, 3.5 got 26 of 27 gradable cases and 3.1 got 24 of 26. The checks have not been changed for this report.
 
+**Follow-up (2026-12-08).** `overdue_invoices` now also returns `invoice_count` and `total_residual`, computed by Odoo over every matching overdue invoice. The three overdue-invoice cases (`overdue_acme`, `overdue_total_all`, `overdue_none_azure`) were re-run on Odoo 20 with nothing else changed: 3/3 for both models, including the two totals they had added up wrong and the Acme total that 3.1 had left out. The tables above are kept as they first came out; the rest of the catalogue was not re-run.
+
 ## Corrections made while producing this report
 
 1. **First full run: 20/58.** All 29 cases of `gemini-3.5-flash-lite` failed instantly because the eval client sent `temperature`, which Gemini 3 models reject. The client now sends it only when asked to. Of the 9 misses of the 3.1 model, 6 were provider problems (five 503 "high demand", one DNS failure) and a timeout caused by their retries.

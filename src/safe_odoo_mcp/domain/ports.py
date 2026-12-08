@@ -9,6 +9,7 @@ from safe_odoo_mcp.domain.models import (
     GroupBy,
     LowStockItem,
     OverdueInvoice,
+    OverdueTotals,
     Partner,
     Product,
     QuotationLine,
@@ -49,6 +50,10 @@ class ERPGateway(Protocol):
         self, partner_id: int | None, as_of: date, limit: int
     ) -> list[OverdueInvoice]:
         """Posted, unpaid customer invoices due before ``as_of``, oldest due first."""
+        ...
+
+    def overdue_totals(self, partner_id: int | None, as_of: date) -> OverdueTotals:
+        """Count and balance of all the invoices ``overdue_invoices`` selects, with no limit."""
         ...
 
     def get_sale_order(self, name: str) -> SaleOrderDetail | None:
