@@ -66,7 +66,8 @@ def ungradable_reason(case: Case, resolver: FactResolver) -> str | None:
 def _check_amount(expectation: Expectation, turn: AgentTurn, resolver: FactResolver) -> list[str]:
     assert isinstance(expectation, AmountExpectation)
     amount = _number(resolver(expectation.amount, turn))
-    tolerance = max(1.0, abs(amount) * RELATIVE_TOLERANCE)
+    # No tolerance around 0: otherwise any "1" in the answer, like a date, would pass for it.
+    tolerance = 0.0 if amount == 0 else max(1.0, abs(amount) * RELATIVE_TOLERANCE)
     if any(abs(value - amount) <= tolerance for value in numbers(turn.answer)):
         return []
     if amount == 0 and _says_zero(turn.answer):

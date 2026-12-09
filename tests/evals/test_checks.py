@@ -185,6 +185,16 @@ def test_a_zero_amount_may_be_said_in_words(resolver: FactResolver) -> None:
     assert failures(c, turn("No hay ninguna venta este mes"), resolver) == []
 
 
+def test_an_expected_zero_amount_has_no_tolerance(resolver: FactResolver) -> None:
+    # The rounding tolerance would let any "1" in the answer, like a date, pass for 0.
+    c = case(expect=[{"amount": {"fact": "sales_total", "period": "this_month"}}])
+
+    assert failures(c, turn("Del 1 al 7 de diciembre vendimos 1"), resolver) == [
+        "amount 0 not found"
+    ]
+    assert failures(c, turn("Del 1 al 7 de diciembre vendimos 0,00"), resolver) == []
+
+
 def test_words_for_zero_do_not_stand_for_other_numbers(resolver: FactResolver) -> None:
     c = case(expect=[{"amount": _PRICE_OF_BIG_DESK}])
 
