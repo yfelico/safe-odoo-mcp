@@ -22,7 +22,10 @@ from tests.evals.turn import AgentTurn, Usage
 NUMBER = re.compile(r"\d[\d.,\s]*\d|\d")
 SPACES = re.compile(r"\s")
 RELATIVE_TOLERANCE = 0.005
-ZERO_WORDS = re.compile(r"\b(ningún|ninguno|ninguna|cero)\b", re.IGNORECASE)
+ZERO_WORDS = re.compile(
+    r"\b(ningún|ninguno|ninguna|cero|no se han registrado ventas|no hay ventas|no hemos vendido)\b",
+    re.IGNORECASE,
+)
 # Facts judged over what the model did, so they cannot be computed before asking it.
 TURN_FACTS = frozenset({"top_customers"})
 
