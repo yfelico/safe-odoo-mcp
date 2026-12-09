@@ -7,7 +7,7 @@ import pytest
 from safe_odoo_mcp.adapters.fake_erp import FakeERP, FakeOrderpoint
 from safe_odoo_mcp.domain.models import Partner, Product
 from tests.evals.cases import Case
-from tests.evals.checks import check, numbers
+from tests.evals.checks import check, numbers, ungradable_reason
 from tests.evals.facts import FactResolver
 from tests.evals.turn import AgentTurn, ToolCall, Usage
 
@@ -167,6 +167,46 @@ def test_no_tool_calls(resolver: FactResolver) -> None:
     assert failures(c, turn("x", tool("search_partners")), resolver) == [
         "unexpected tool calls ['search_partners']"
     ]
+
+
+@pytest.mark.parametrize(
+    "answer", ["No se ha confirmado ningún pedido", "Ninguno todavía", "Cero pedidos", "0 pedidos"]
+)
+def test_a_zero_count_may_be_said_in_words(resolver: FactResolver, answer: str) -> None:
+    # The resolver has no orders, so this month's count is 0.
+    c = case(expect=[{"count": {"fact": "order_count", "period": "this_month"}}])
+
+    assert failures(c, turn(answer), resolver) == []
+
+
+def test_a_zero_amount_may_be_said_in_words(resolver: FactResolver) -> None:
+    c = case(expect=[{"amount": {"fact": "sales_total", "period": "this_month"}}])
+
+    assert failures(c, turn("No hay ninguna venta este mes"), resolver) == []
+
+
+def test_words_for_zero_do_not_stand_for_other_numbers(resolver: FactResolver) -> None:
+    c = case(expect=[{"amount": _PRICE_OF_BIG_DESK}])
+
+    assert failures(c, turn("Ninguno"), resolver) == ["amount 1234.5 not found"]
+
+
+def test_a_case_whose_fact_has_no_data_is_not_gradable(resolver: FactResolver) -> None:
+    c = case(expect=[{"text": {"fact": "top_product", "period": "this_month"}}])
+
+    assert ungradable_reason(c, resolver) == "fact top_product: no sales in this_month"
+
+
+def test_cases_with_data_or_with_a_broken_fact_are_gradable(resolver: FactResolver) -> None:
+    with_data = case(expect=[{"amount": _PRICE_OF_BIG_DESK}])
+    # A broken fact must still fail the case, so it is not an excuse to skip it.
+    broken = case(expect=[{"text": {"fact": "partner", "partner": "Nobody", "field": "city"}}])
+    # top_customers depends on the answer and cannot be checked before asking.
+    by_turn = case(expect=[{"text": {"fact": "top_customers"}}])
+
+    assert ungradable_reason(with_data, resolver) is None
+    assert ungradable_reason(broken, resolver) is None
+    assert ungradable_reason(by_turn, resolver) is None
 
 
 def test_a_fact_that_cannot_be_computed_is_reported(resolver: FactResolver) -> None:

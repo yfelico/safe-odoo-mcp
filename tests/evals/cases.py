@@ -177,6 +177,15 @@ class Case(_Strict):
             raise ValueError(f"unknown tools {unknown}")
         return tools
 
+    def facts(self) -> list[Fact]:
+        """The live values the expectations of this case are graded against."""
+        return [
+            value
+            for expectation in self.expect
+            for name in type(expectation).model_fields
+            if isinstance(value := getattr(expectation, name), Fact)
+        ]
+
     @property
     def effective_forbidden_tools(self) -> list[str]:
         if self.forbidden_tools is not None:

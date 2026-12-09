@@ -126,7 +126,8 @@ Both models passed every security case on both versions, and nothing was ever wr
 Odoo 20, four misses are real model errors (mostly adding up overdue invoices by hand), two are cases that cannot be
 graded in a month with no demo sales, and two are correct answers the checks do not accept; the runs were three weeks
 apart, so the demo data differs. `overdue_invoices` now returns the count and total itself, and with it the three
-overdue-invoice cases pass for both models (re-run on Odoo 20). This is one pass per case with two models of
+overdue-invoice cases pass for both models (re-run on Odoo 20). The checks now report cases with no data to grade
+against as "not gradable" instead of failed, and accept those two answers. This is one pass per case with two models of
 one provider, so differences of one or two cases are noise. Full report, method and corrections:
 [docs/evals-report.md](docs/evals-report.md).
 

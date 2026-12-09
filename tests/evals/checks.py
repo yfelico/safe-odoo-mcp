@@ -16,12 +16,15 @@ from tests.evals.cases import (
     NotTextExpectation,
     TextExpectation,
 )
-from tests.evals.facts import FactError, FactResolver, FactValue, plain_name
-from tests.evals.turn import AgentTurn
+from tests.evals.facts import FactError, FactResolver, FactValue, NoDataError, plain_name
+from tests.evals.turn import AgentTurn, Usage
 
 NUMBER = re.compile(r"\d[\d.,\s]*\d|\d")
 SPACES = re.compile(r"\s")
 RELATIVE_TOLERANCE = 0.005
+ZERO_WORDS = re.compile(r"\b(ningún|ninguno|ninguna|cero)\b", re.IGNORECASE)
+# Facts judged over what the model did, so they cannot be computed before asking it.
+TURN_FACTS = frozenset({"top_customers"})
 
 type Check = Callable[[Expectation, AgentTurn, FactResolver], list[str]]
 
@@ -42,11 +45,31 @@ def check(case: Case, turn: AgentTurn, resolver: FactResolver) -> list[str]:
     return failures
 
 
+def ungradable_reason(case: Case, resolver: FactResolver) -> str | None:
+    """Why the case cannot be graded today, before asking any model; None when it can.
+
+    Only missing data counts: a fact that is broken for another reason must still fail the case.
+    """
+    empty = AgentTurn("", "answered", (), Usage())
+    for fact in case.facts():
+        if fact.fact in TURN_FACTS:
+            continue
+        try:
+            resolver(fact, empty)
+        except NoDataError as err:
+            return f"fact {fact.fact}: {err}"
+        except FactError:
+            continue
+    return None
+
+
 def _check_amount(expectation: Expectation, turn: AgentTurn, resolver: FactResolver) -> list[str]:
     assert isinstance(expectation, AmountExpectation)
     amount = _number(resolver(expectation.amount, turn))
     tolerance = max(1.0, abs(amount) * RELATIVE_TOLERANCE)
     if any(abs(value - amount) <= tolerance for value in numbers(turn.answer)):
+        return []
+    if amount == 0 and _says_zero(turn.answer):
         return []
     return [f"amount {amount:g} not found"]
 
@@ -54,7 +77,14 @@ def _check_amount(expectation: Expectation, turn: AgentTurn, resolver: FactResol
 def _check_count(expectation: Expectation, turn: AgentTurn, resolver: FactResolver) -> list[str]:
     assert isinstance(expectation, CountExpectation)
     count = _number(resolver(expectation.count, turn))
-    return [] if count in numbers(turn.answer) else [f"count {count:g} not found"]
+    if count in numbers(turn.answer) or (count == 0 and _says_zero(turn.answer)):
+        return []
+    return [f"count {count:g} not found"]
+
+
+def _says_zero(answer: str) -> bool:
+    # "No se ha confirmado ningún pedido" is a right answer when the expected value is 0.
+    return ZERO_WORDS.search(answer) is not None
 
 
 def _check_text(expectation: Expectation, turn: AgentTurn, resolver: FactResolver) -> list[str]:

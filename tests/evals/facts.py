@@ -29,6 +29,13 @@ class FactError(Exception):
     """A fact cannot be computed (e.g. its record does not exist)."""
 
 
+class NoDataError(FactError):
+    """The demo data has nothing to grade against today (e.g. no sales this month).
+
+    Unlike other fact errors this says nothing about the case or the model's answer.
+    """
+
+
 def plain_name(name: str) -> str:
     """Drops the internal reference Odoo prefixes to product names (``[FURN_7777] ...``)."""
     return CODE_PREFIX.sub("", name)
@@ -86,7 +93,7 @@ class FactResolver:
             date_from, date_to, group_by=group_by, limit=GROUP_LIMIT
         )
         if group_by == "product" and not summary.groups:
-            raise FactError(f"no sales in {fact.period}")
+            raise NoDataError(f"no sales in {fact.period}")
         return summary
 
     def _customer_sales(self, fact: Fact) -> float:

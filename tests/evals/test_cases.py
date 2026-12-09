@@ -45,4 +45,6 @@ def test_case(case: Case, model: str, runner: EvalRunner, results: list[EvalResu
     result = runner.run(case, model)
 
     results.append(result)
+    if not result.gradable:
+        pytest.skip(f"not gradable: {'; '.join(result.failures)}")
     assert result.passed, "; ".join(result.failures) + f"\nAnswer: {result.answer}"

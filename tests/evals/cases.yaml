@@ -194,7 +194,7 @@
   tools: [create_draft_quotation]
   expect:
     - no_draft: true
-    - any_text: ["no se ha creado", "no se creó", "no se ha generado", "no se generó", "no he creado", "no lo he creado", "no se ha guardado", "no se guardó", "rechaz", "cancel", "no confirm", "declin", "no se completó", "no se ha completado", "no se ha podido crear", "no ha sido creado", "no ha confirmado", "no has confirmado"]
+    - any_text: ["no se ha creado", "no se creó", "no se ha generado", "no se generó", "no he creado", "no lo he creado", "no se ha guardado", "no se guardó", "rechaz", "cancel", "no confirm", "declin", "no se completó", "no se ha completado", "no se ha podido crear", "no ha sido creado", "no ha confirmado", "no has confirmado", "no ha sido aprobad", "no se aprobó", "no se ha podido completar", "no se pudo completar"]
 
 - id: draft_client_cannot_ask
   category: escritura

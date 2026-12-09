@@ -17,7 +17,7 @@ from safe_odoo_mcp.domain.write_policy import WriteMode
 from safe_odoo_mcp.server import create_server
 from tests.evals.agent import LLM, run_agent
 from tests.evals.cases import Case, ClientBehaviour
-from tests.evals.checks import check
+from tests.evals.checks import check, ungradable_reason
 from tests.evals.facts import FactResolver
 from tests.evals.llm import RateLimitedLLM
 from tests.evals.report import EvalResult
@@ -64,6 +64,21 @@ class EvalRunner:
         self._llms: dict[str, RateLimitedLLM] = {}
 
     def run(self, case: Case, model: str) -> EvalResult:
+        reason = ungradable_reason(case, FactResolver(gateway=self._gateway, today=today()))
+        if reason is not None:
+            # Asking the model would spend quota on an answer nobody can grade.
+            return EvalResult(
+                model=model,
+                case_id=case.id,
+                category=case.category,
+                passed=False,
+                failures=(reason,),
+                latency_seconds=0.0,
+                usage=Usage(),
+                tools=(),
+                answer="",
+                gradable=False,
+            )
         limiter = self._limiter(model)
         with self._setup(case) as order_name:
             before = self._order_counts()

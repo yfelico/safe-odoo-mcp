@@ -103,6 +103,41 @@ def test_usage_adds_up_and_unknown_cost_is_contagious() -> None:
     assert (Usage(1, 1, None) + Usage(1, 1, 0.5)).cost_usd is None
 
 
+def test_cases_that_could_not_be_graded_are_left_out_of_the_accuracy() -> None:
+    not_gradable = EvalResult(
+        model="a",
+        case_id="c3",
+        category="ventas",
+        passed=False,
+        failures=("fact top_product: no sales in this_month",),
+        latency_seconds=0.0,
+        usage=Usage(),
+        tools=(),
+        answer="",
+        gradable=False,
+    )
+    results = [result("a", "c1"), result("a", "c2", passed=False), not_gradable]
+
+    (summary,) = summarise(results)
+    text = render_markdown(results, NOW)
+
+    assert (summary.passed, summary.cases, summary.not_gradable) == (1, 2, 1)
+    assert summary.by_category == {"ventas": (1, 2)}
+    assert summary.mean_latency_seconds == 1.0
+    assert "| a | 1/2 (50%)" in text
+    assert "## Not gradable" in text
+    assert "**a / c3**: fact top_product: no sales in this_month" in text
+    assert "**a / c3**" not in text.split("## Failures")[1].split("## Not gradable")[0]
+
+
+def test_a_model_with_only_ungradable_cases_does_not_divide_by_zero() -> None:
+    only = EvalResult("a", "c1", "ventas", False, ("no data",), 0.0, Usage(), (), "", False)
+
+    (summary,) = summarise([only])
+
+    assert (summary.cases, summary.accuracy, summary.not_gradable) == (0, 0.0, 1)
+
+
 def test_provider_errors_are_counted_apart_from_wrong_answers() -> None:
     results = [
         result("a", "c1"),

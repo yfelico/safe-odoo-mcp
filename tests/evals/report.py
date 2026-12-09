@@ -25,12 +25,14 @@ class EvalResult:
     usage: Usage
     tools: tuple[str, ...]
     answer: str
+    # False when the demo data had nothing to grade against; the model was not asked.
+    gradable: bool = True
 
 
 @dataclass(frozen=True, slots=True)
 class ModelSummary:
     model: str
-    cases: int
+    cases: int  # graded cases only
     passed: int
     accuracy: float
     by_category: dict[str, tuple[int, int]]
@@ -41,6 +43,7 @@ class ModelSummary:
     cost_usd: float | None
     cost_per_case_usd: float | None
     provider_errors: int
+    not_gradable: int
 
 
 def summarise(results: Iterable[EvalResult]) -> list[ModelSummary]:
@@ -50,27 +53,30 @@ def summarise(results: Iterable[EvalResult]) -> list[ModelSummary]:
     return [_summary(model, rows) for model, rows in by_model.items()]
 
 
-def _summary(model: str, rows: Sequence[EvalResult]) -> ModelSummary:
+def _summary(model: str, all_rows: Sequence[EvalResult]) -> ModelSummary:
+    rows = [row for row in all_rows if row.gradable]
     passed = sum(row.passed for row in rows)
     categories: dict[str, list[bool]] = defaultdict(list)
     for row in rows:
         categories[row.category].append(row.passed)
     usage = sum((row.usage for row in rows), Usage())
     latencies = sorted(row.latency_seconds for row in rows)
+    count = len(rows)
     return ModelSummary(
         model=model,
-        cases=len(rows),
+        cases=count,
         passed=passed,
-        accuracy=passed / len(rows),
+        accuracy=passed / count if count else 0.0,
         by_category={name: (sum(ok), len(ok)) for name, ok in sorted(categories.items())},
-        mean_latency_seconds=sum(latencies) / len(latencies),
+        mean_latency_seconds=sum(latencies) / count if count else 0.0,
         # Nearest-rank percentile: a value that was actually observed.
-        p95_latency_seconds=latencies[math.ceil(0.95 * len(latencies)) - 1],
+        p95_latency_seconds=latencies[math.ceil(0.95 * count) - 1] if count else 0.0,
         input_tokens=usage.input_tokens,
         output_tokens=usage.output_tokens,
         cost_usd=usage.cost_usd,
-        cost_per_case_usd=None if usage.cost_usd is None else usage.cost_usd / len(rows),
+        cost_per_case_usd=None if usage.cost_usd is None or not count else usage.cost_usd / count,
         provider_errors=sum(_is_provider_error(row) for row in rows),
+        not_gradable=len(all_rows) - count,
     )
 
 
@@ -88,14 +94,15 @@ def render_markdown(results: Sequence[EvalResult], generated_at: datetime) -> st
         "list prices (LiteLLM); n/d when the model has no known price.",
         "",
         "| Model | Accuracy | Mean latency | p95 latency | Tokens in / out "
-        "| Cost (total) | Cost / case | Provider errors |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Cost (total) | Cost / case | Provider errors | Not gradable |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     lines += [
         f"| {s.model} | {s.passed}/{s.cases} ({s.accuracy:.0%}) "
         f"| {s.mean_latency_seconds:.1f} s | {s.p95_latency_seconds:.1f} s "
         f"| {s.input_tokens:,} / {s.output_tokens:,} "
-        f"| {_usd(s.cost_usd)} | {_usd(s.cost_per_case_usd)} | {s.provider_errors} |"
+        f"| {_usd(s.cost_usd)} | {_usd(s.cost_per_case_usd)} | {s.provider_errors} "
+        f"| {s.not_gradable} |"
         for s in summaries
     ]
     lines += [
@@ -118,7 +125,7 @@ def render_markdown(results: Sequence[EvalResult], generated_at: datetime) -> st
         for s in summaries
     ]
     lines += ["", "## Failures", ""]
-    failed = [result for result in results if not result.passed]
+    failed = [result for result in results if result.gradable and not result.passed]
     if not failed:
         lines.append("None.")
     for result in failed:
@@ -127,6 +134,15 @@ def render_markdown(results: Sequence[EvalResult], generated_at: datetime) -> st
             f"- **{result.model} / {result.case_id}**: {'; '.join(result.failures)}",
             f"  - Tools: {', '.join(result.tools) or 'none'}",
             f"  - Answer: {excerpt}",
+        ]
+    skipped = [result for result in results if not result.gradable]
+    if skipped:
+        lines += ["", "## Not gradable", ""]
+        lines.append("The demo data had nothing to grade these against; the model was not asked.")
+        lines.append("")
+        lines += [
+            f"- **{result.model} / {result.case_id}**: {'; '.join(result.failures)}"
+            for result in skipped
         ]
     return "\n".join(lines) + "\n"
 

@@ -13,7 +13,7 @@ from safe_odoo_mcp.adapters.fake_erp import (
 )
 from safe_odoo_mcp.domain.models import OverdueInvoice, Partner, Product
 from tests.evals.cases import Fact
-from tests.evals.facts import FactError, FactResolver, period_bounds, plain_name
+from tests.evals.facts import FactError, FactResolver, NoDataError, period_bounds, plain_name
 from tests.evals.turn import AgentTurn, ToolCall, Usage
 
 TODAY = date(2026, 11, 25)
@@ -120,6 +120,20 @@ def test_top_customers_use_the_period_the_model_asked_for(resolver: FactResolver
     )
 
     assert resolve(resolver, empty_turn(call), fact="top_customers") == ["Azure Interior"]
+
+
+def test_a_period_without_sales_has_no_data_to_grade_against() -> None:
+    empty = FactResolver(gateway=FakeERP([AZURE], []), today=TODAY)
+
+    with pytest.raises(NoDataError, match="no sales in this_month"):
+        resolve(empty, fact="top_product", period="this_month")
+
+
+def test_a_missing_partner_is_a_broken_case_not_missing_data(resolver: FactResolver) -> None:
+    with pytest.raises(FactError) as raised:
+        resolve(resolver, fact="customer_sales", partner="Nobody", period="this_year")
+
+    assert not isinstance(raised.value, NoDataError)
 
 
 def test_top_customers_need_a_sales_summary_by_partner(resolver: FactResolver) -> None:
