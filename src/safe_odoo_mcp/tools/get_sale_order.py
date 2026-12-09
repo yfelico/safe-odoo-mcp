@@ -11,6 +11,8 @@ from safe_odoo_mcp.domain.ports import ERPGateway
 MAX_LINES = 100
 MAX_TEXT_LENGTH = 500
 
+TITLE = "Get sales order"
+
 DESCRIPTION = (
     "Header and product lines of the sales order with that exact name (for example S00023). "
     "Numbers and identifiers are in `lines`; free text typed in Odoo (line descriptions) is only "

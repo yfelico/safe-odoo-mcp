@@ -8,6 +8,8 @@ from safe_odoo_mcp.domain.ports import ERPGateway
 
 MAX_LIMIT = 20
 
+TITLE = "Search partners"
+
 DESCRIPTION = (
     "Search Odoo partners (customers, suppliers, contacts) by name. "
     "Case-insensitive; returns at most `limit` rows (max 20). "

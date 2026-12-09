@@ -8,6 +8,8 @@ from safe_odoo_mcp.domain.ports import ERPGateway
 
 MAX_LIMIT = 20
 
+TITLE = "Search products"
+
 DESCRIPTION = (
     "Search saleable Odoo products by name or internal reference. Case-insensitive; "
     "returns at most `limit` rows (max 20) with id, name, reference, list price and unit. "

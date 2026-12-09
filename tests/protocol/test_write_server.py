@@ -79,6 +79,9 @@ async def test_write_modes_register_the_tool_with_honest_annotations(
     assert annotations.read_only_hint is False
     assert annotations.destructive_hint is destructive
     assert annotations.idempotent_hint is True
+    assert annotations.title
+    assert annotations.title != TOOL
+    assert tools[TOOL].title == annotations.title
     assert tools[TOOL].output_schema is not None
     assert "idempotency_key" in tools[TOOL].input_schema["properties"]
 

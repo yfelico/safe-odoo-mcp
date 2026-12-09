@@ -10,6 +10,8 @@ from safe_odoo_mcp.domain.ports import ERPGateway
 
 MAX_LIMIT = 50
 
+TITLE = "Sales summary"
+
 DESCRIPTION = (
     "Total untaxed amount and number of confirmed sales orders between two dates "
     "(inclusive), in the company currency. `group_by` splits the result by partner "

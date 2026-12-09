@@ -8,6 +8,8 @@ from safe_odoo_mcp.domain.ports import ERPGateway
 
 MAX_LIMIT = 50
 
+TITLE = "Overdue invoices"
+
 DESCRIPTION = (
     "Posted customer invoices that are unpaid (or partly paid) and due before today, oldest "
     "due first. Optionally restrict to one customer with `partner_id` (use search_partners to "

@@ -64,6 +64,17 @@ async def test_exposes_exactly_the_read_tools_as_read_only(erp: FakeERP) -> None
         assert tool.description
 
 
+async def test_every_read_tool_has_its_own_human_title(erp: FakeERP) -> None:
+    async with Client(create_server(erp)) as client:
+        tools = (await client.list_tools()).tools
+
+    titles = [t.annotations.title if t.annotations else None for t in tools]
+    assert all(titles)
+    assert len(set(titles)) == len(titles)
+    assert all(title != tool.name for title, tool in zip(titles, tools, strict=True))
+    assert [t.title for t in tools] == titles
+
+
 async def test_input_schema_declares_the_limits(erp: FakeERP) -> None:
     async with Client(create_server(erp)) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}

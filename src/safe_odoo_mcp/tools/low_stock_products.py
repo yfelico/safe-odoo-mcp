@@ -6,6 +6,8 @@ from safe_odoo_mcp.domain.ports import ERPGateway
 
 MAX_LIMIT = 50
 
+TITLE = "Low-stock products"
+
 DESCRIPTION = (
     "Products whose on-hand stock is below the minimum of their replenishment rule, "
     "largest shortfall first. Returns at most `limit` rows (max 50). "

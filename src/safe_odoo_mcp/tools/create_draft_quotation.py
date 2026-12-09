@@ -20,6 +20,8 @@ MAX_LINES = 50
 MAX_QUANTITY = 100_000
 MAX_NAME_LENGTH = 64
 
+TITLE = "Create draft quotation"
+
 DESCRIPTION = (
     "Create a DRAFT quotation in Odoo for a customer. It never confirms the order, "
     "sends anything or posts invoices. Find `partner_id` and each `product_id` first with "

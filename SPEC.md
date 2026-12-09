@@ -73,7 +73,7 @@ Notas de la API JSON-2 que afectan el diseño:
 
 ## 5. Herramientas
 
-Todas tienen un modelo Pydantic de entrada, límites de resultados y **salida estructurada**. Cada una declara anotaciones MCP: `readOnlyHint=True` las de lectura y `destructiveHint=False` la de escritura de borradores.
+Todas tienen un modelo Pydantic de entrada, límites de resultados y **salida estructurada**. Cada una declara anotaciones MCP: un `title` legible para las personas, `readOnlyHint=True` las de lectura y `destructiveHint=False` la de escritura de borradores.
 
 | Herramienta | Parámetros | Devuelve | Tipo |
 | --- | --- | --- | --- |

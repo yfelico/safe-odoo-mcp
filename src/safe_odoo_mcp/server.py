@@ -182,12 +182,18 @@ def create_server(
     ) -> T:
         return _run(tool, work, rows, provider())
 
-    def register[F: Callable[..., object]](name: str, description: str) -> Callable[[F], F]:
+    def register[F: Callable[..., object]](
+        name: str, title: str, description: str
+    ) -> Callable[[F], F]:
         return server.tool(
-            name=name, description=description, annotations=READ_ONLY, structured_output=True
+            name=name,
+            title=title,
+            description=description,
+            annotations=READ_ONLY.model_copy(update={"title": title}),
+            structured_output=True,
         )
 
-    @register("search_partners", search_partners_tool.DESCRIPTION)
+    @register("search_partners", search_partners_tool.TITLE, search_partners_tool.DESCRIPTION)
     def search_partners(
         name: Annotated[str, Field(min_length=1, max_length=100)],
         limit: Annotated[int, Field(ge=1, le=search_partners_tool.MAX_LIMIT)] = 5,
@@ -200,7 +206,7 @@ def create_server(
             lambda r: len(r.partners),
         )
 
-    @register("search_products", search_products_tool.DESCRIPTION)
+    @register("search_products", search_products_tool.TITLE, search_products_tool.DESCRIPTION)
     def search_products(
         name: Annotated[str, Field(min_length=1, max_length=100)],
         limit: Annotated[int, Field(ge=1, le=search_products_tool.MAX_LIMIT)] = 5,
@@ -213,7 +219,7 @@ def create_server(
             lambda r: len(r.products),
         )
 
-    @register("sales_summary", sales_summary_tool.DESCRIPTION)
+    @register("sales_summary", sales_summary_tool.TITLE, sales_summary_tool.DESCRIPTION)
     def sales_summary(
         date_from: date,
         date_to: date,
@@ -231,7 +237,9 @@ def create_server(
             lambda r: len(r.groups),
         )
 
-    @register("low_stock_products", low_stock_products_tool.DESCRIPTION)
+    @register(
+        "low_stock_products", low_stock_products_tool.TITLE, low_stock_products_tool.DESCRIPTION
+    )
     def low_stock_products(
         limit: Annotated[int, Field(ge=1, le=low_stock_products_tool.MAX_LIMIT)] = 20,
     ) -> low_stock_products_tool.LowStockProductsOutput:
@@ -243,7 +251,7 @@ def create_server(
             lambda r: len(r.items),
         )
 
-    @register("overdue_invoices", overdue_invoices_tool.DESCRIPTION)
+    @register("overdue_invoices", overdue_invoices_tool.TITLE, overdue_invoices_tool.DESCRIPTION)
     def overdue_invoices(
         partner_id: Annotated[int, Field(ge=1)] | None = None,
         limit: Annotated[int, Field(ge=1, le=overdue_invoices_tool.MAX_LIMIT)] = 20,
@@ -258,7 +266,7 @@ def create_server(
             lambda r: len(r.invoices),
         )
 
-    @register("get_sale_order", get_sale_order_tool.DESCRIPTION)
+    @register("get_sale_order", get_sale_order_tool.TITLE, get_sale_order_tool.DESCRIPTION)
     def get_sale_order(
         name: Annotated[str, Field(min_length=1, max_length=64)],
     ) -> get_sale_order_tool.GetSaleOrderOutput:
@@ -282,6 +290,7 @@ def _register_write_tools(
     # In "client" mode the MCP client is the only gate, so the tool is flagged destructive
     # to make clients ask for approval; "elicitation" asks the user itself.
     annotations = ToolAnnotations(
+        title=create_draft_quotation_tool.TITLE,
         read_only_hint=False,
         destructive_hint=write_mode is WriteMode.CLIENT,
         idempotent_hint=True,
@@ -320,6 +329,7 @@ def _register_write_tools(
 
     tool = server.tool(
         name=WRITE_TOOL,
+        title=create_draft_quotation_tool.TITLE,
         description=create_draft_quotation_tool.DESCRIPTION,
         annotations=annotations,
         structured_output=True,
