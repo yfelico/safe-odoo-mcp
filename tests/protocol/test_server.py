@@ -129,6 +129,35 @@ async def test_invalid_arguments_are_readable_tool_errors(
     assert "Traceback" not in text
 
 
+@pytest.mark.parametrize(
+    ("tool", "args", "expected"),
+    [
+        (
+            "search_partners",
+            {"name": "azure", "limit": 9999},
+            "Invalid arguments: limit: Input should be less than or equal to 20",
+        ),
+        (
+            "search_partners",
+            {"name": ""},
+            "Invalid arguments: name: String should have at least 1 character",
+        ),
+        ("get_sale_order", {}, "Invalid arguments: name: Field required"),
+    ],
+)
+async def test_schema_errors_only_say_field_and_reason(
+    erp: FakeERP, tool: str, args: dict[str, object], expected: str
+) -> None:
+    async with Client(create_server(erp)) as client:
+        result = await client.call_tool(tool, args)
+
+    assert result.is_error
+    text = result.content[0].text  # type: ignore[union-attr]
+    assert expected in text
+    for noise in ("input_value", "pydantic.dev", "Arguments\n", "9999", "validation error"):
+        assert noise not in text
+
+
 async def test_erp_errors_become_tool_errors_without_internals() -> None:
     class Failing(FakeERP):
         def search_partners(self, name: str, limit: int) -> list[Partner]:

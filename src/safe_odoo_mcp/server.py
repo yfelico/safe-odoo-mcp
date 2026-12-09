@@ -8,9 +8,9 @@ from typing import Annotated, Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import AcceptedElicitation, Context, Elicit, ElicitationResult, Resolve
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.request_state import RequestStateSecurity
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, InputRequiredResult, ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 
 from safe_odoo_mcp.adapters.odoo_json2 import OdooJson2Gateway
@@ -65,6 +65,23 @@ IdempotencyKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
 
 class _Confirm(BaseModel):
     confirm: bool = Field(description="Create this draft quotation in Odoo?")
+
+
+class _SafeOdooServer(MCPServer[Any]):
+    """MCPServer whose argument-schema errors only name the field and the reason."""
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as err:
+            # The SDK puts Pydantic's full text in the message, including the rejected
+            # values (the caller's data) and internal model names.
+            cause = err.__cause__
+            if isinstance(err, UnexpectedToolError) or not isinstance(cause, ValidationError):
+                raise
+            raise ToolError(f"Error executing tool {name}: {_tool_error(cause)}") from cause
 
 
 def _run[T: BaseModel](
@@ -175,7 +192,7 @@ def create_server(
 ) -> MCPServer:
     """Build the server for one gateway (stdio) or, with ``principals``, one per request."""
     provider = _principal_provider(gateway, principals)
-    server = MCPServer("safe-odoo-mcp", request_state_security=request_state_security)
+    server = _SafeOdooServer("safe-odoo-mcp", request_state_security=request_state_security)
 
     def run[T: BaseModel](
         tool: str, work: Callable[[ERPGateway], T], rows: Callable[[T], int]
