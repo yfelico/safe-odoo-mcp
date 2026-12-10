@@ -5,8 +5,8 @@ Servidor MCP que conecta agentes de IA con Odoo 19 y 20 mediante herramientas de
 ## Comandos
 
 ```bash
-docker compose -f docker/docker-compose.yml --profile odoo19 up -d   # Odoo 19 en http://localhost:8069
-docker compose -f docker/docker-compose.yml --profile odoo20 up -d   # Odoo 20
+docker compose --env-file .env -f docker/docker-compose.yml --profile odoo19 up -d   # Odoo 19 en ODOO_PORT (8069 por defecto)
+docker compose --env-file .env -f docker/docker-compose.yml --profile odoo20 up -d   # Odoo 20 en ODOO20_PORT (8021 por defecto)
 ./docker/init_odoo.sh                     # base demo + usuario de prueba (idempotente)
 uv sync
 uv run safe-odoo-mcp                      # servidor por stdio
