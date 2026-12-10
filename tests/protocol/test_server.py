@@ -3,7 +3,7 @@
 from datetime import date, datetime, timedelta
 
 import pytest
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator
 from mcp import Client
 
 from safe_odoo_mcp.adapters.fake_erp import (
@@ -15,6 +15,7 @@ from safe_odoo_mcp.adapters.fake_erp import (
 )
 from safe_odoo_mcp.domain.models import ERPAuthenticationError, OverdueInvoice, Partner, Product
 from safe_odoo_mcp.server import create_server
+from tests.protocol.output_schema import schema_errors, strict_format_checker
 
 pytestmark = pytest.mark.anyio
 
@@ -203,24 +204,6 @@ async def test_get_sale_order_isolates_free_text_in_untrusted_text(erp: FakeERP)
     assert INJECTION not in str({k: v for k, v in content.items() if k != "untrusted_text"})
 
 
-def _strict_format_checker() -> FormatChecker:
-    # Without the optional rfc3339-validator package jsonschema skips "date-time"
-    # silently; these checks follow RFC 3339, which requires the offset.
-    checker = FormatChecker()
-
-    @checker.checks("date-time", raises=ValueError)
-    def is_date_time(value: object) -> bool:
-        return not isinstance(value, str) or (
-            "T" in value and datetime.fromisoformat(value).tzinfo is not None
-        )
-
-    @checker.checks("date", raises=ValueError)
-    def is_date(value: object) -> bool:
-        return not isinstance(value, str) or date.fromisoformat(value).isoformat() == value
-
-    return checker
-
-
 @pytest.mark.parametrize(
     ("fmt", "value", "valid"),
     [
@@ -236,7 +219,7 @@ def _strict_format_checker() -> FormatChecker:
 def test_strict_format_checker_rejects_what_rfc3339_rejects(
     fmt: str, value: str, valid: bool
 ) -> None:
-    validator = Draft202012Validator({"format": fmt}, format_checker=_strict_format_checker())
+    validator = Draft202012Validator({"format": fmt}, format_checker=strict_format_checker())
     assert validator.is_valid(value) is valid
 
 
@@ -268,12 +251,7 @@ async def test_structured_output_matches_the_declared_schema(
         result = await client.call_tool(tool, args)
 
     assert not result.is_error
-    validator = Draft202012Validator(schemas[tool] or {}, format_checker=_strict_format_checker())
-    errors = [
-        f"{list(e.absolute_path)}: {e.message}"
-        for e in validator.iter_errors(result.structured_content)
-    ]
-    assert errors == []
+    assert schema_errors(schemas[tool], result.structured_content) == []
 
 
 async def test_get_sale_order_date_is_rfc3339_with_utc_offset(erp: FakeERP) -> None:

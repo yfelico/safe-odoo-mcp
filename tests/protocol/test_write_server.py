@@ -12,6 +12,7 @@ from safe_odoo_mcp.adapters.fake_erp import FakeERP
 from safe_odoo_mcp.domain.models import Partner, Product
 from safe_odoo_mcp.domain.write_policy import WriteMode
 from safe_odoo_mcp.server import create_server
+from tests.protocol.output_schema import schema_errors
 
 pytestmark = pytest.mark.anyio
 
@@ -102,6 +103,25 @@ async def test_elicitation_accepted_creates_the_draft(erp: FakeERP) -> None:
     (message,) = answers.messages
     assert "Azure Interior" in message
     assert "140.00" in message
+
+
+@pytest.mark.parametrize("mode", [WriteMode.ELICITATION, WriteMode.CLIENT])
+async def test_new_and_existing_drafts_match_the_declared_output_schema(
+    erp: FakeERP, mode: WriteMode
+) -> None:
+    async with Client(create_server(erp, mode), elicitation_callback=Answers("accept")) as client:
+        schema = {t.name: t.output_schema for t in (await client.list_tools()).tools}[TOOL]
+        created = await client.call_tool(TOOL, ARGS)
+        repeated = await client.call_tool(TOOL, ARGS)
+
+    assert not created.is_error
+    assert not repeated.is_error
+    assert created.structured_content is not None
+    assert repeated.structured_content is not None
+    assert created.structured_content["already_existed"] is False
+    assert repeated.structured_content["already_existed"] is True
+    assert schema_errors(schema, created.structured_content) == []
+    assert schema_errors(schema, repeated.structured_content) == []
 
 
 @pytest.mark.parametrize(
