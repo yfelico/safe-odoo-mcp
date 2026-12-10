@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from safe_odoo_mcp.domain.models import (
     DraftQuotation,
@@ -40,7 +40,7 @@ class FakeSaleOrder:
     name: str
     partner_id: int
     partner_name: str
-    date_order: datetime
+    date_order: datetime  # naive UTC, as Odoo stores it
     state: str
     lines: tuple[FakeOrderLine, ...]
 
@@ -164,7 +164,7 @@ class FakeERP:
             name=order.name,
             partner_id=order.partner_id,
             partner_name=order.partner_name,
-            date_order=order.date_order,
+            date_order=order.date_order.replace(tzinfo=UTC),
             state=order.state,
             amount_untaxed=untaxed,
             amount_total=untaxed,

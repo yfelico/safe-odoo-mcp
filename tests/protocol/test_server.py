@@ -1,8 +1,9 @@
 """The MCP server exposes the tools correctly, driven by the SDK Client in memory."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
+from jsonschema import Draft202012Validator, FormatChecker
 from mcp import Client
 
 from safe_odoo_mcp.adapters.fake_erp import (
@@ -200,6 +201,90 @@ async def test_get_sale_order_isolates_free_text_in_untrusted_text(erp: FakeERP)
     assert content is not None
     assert content["untrusted_text"]["line_descriptions"][0]["text"] == INJECTION
     assert INJECTION not in str({k: v for k, v in content.items() if k != "untrusted_text"})
+
+
+def _strict_format_checker() -> FormatChecker:
+    # Without the optional rfc3339-validator package jsonschema skips "date-time"
+    # silently; these checks follow RFC 3339, which requires the offset.
+    checker = FormatChecker()
+
+    @checker.checks("date-time", raises=ValueError)
+    def is_date_time(value: object) -> bool:
+        return not isinstance(value, str) or (
+            "T" in value and datetime.fromisoformat(value).tzinfo is not None
+        )
+
+    @checker.checks("date", raises=ValueError)
+    def is_date(value: object) -> bool:
+        return not isinstance(value, str) or date.fromisoformat(value).isoformat() == value
+
+    return checker
+
+
+@pytest.mark.parametrize(
+    ("fmt", "value", "valid"),
+    [
+        ("date-time", "2026-10-25T16:08:00Z", True),
+        ("date-time", "2026-10-25T16:08:00+02:00", True),
+        ("date-time", "2026-10-25T16:08:00", False),
+        ("date-time", "2026-10-25", False),
+        ("date-time", "hola", False),
+        ("date", "2026-10-25", True),
+        ("date", "2026-10-25T16:08:00Z", False),
+    ],
+)
+def test_strict_format_checker_rejects_what_rfc3339_rejects(
+    fmt: str, value: str, valid: bool
+) -> None:
+    validator = Draft202012Validator({"format": fmt}, format_checker=_strict_format_checker())
+    assert validator.is_valid(value) is valid
+
+
+VALID_CALLS: dict[str, list[dict[str, object]]] = {
+    "search_partners": [{"name": "azure"}],
+    "search_products": [{"name": "chair"}],
+    "sales_summary": [
+        {"date_from": "2026-01-01", "date_to": "2026-01-31"},
+        {"date_from": "2026-01-01", "date_to": "2026-01-31", "group_by": "partner"},
+    ],
+    "low_stock_products": [{}],
+    "overdue_invoices": [{}],
+    "get_sale_order": [{"name": "S00001"}],
+}
+
+
+def test_valid_calls_cover_every_tool() -> None:
+    assert set(VALID_CALLS) == ALL_TOOLS
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"), [(tool, args) for tool, calls in VALID_CALLS.items() for args in calls]
+)
+async def test_structured_output_matches_the_declared_schema(
+    erp: FakeERP, tool: str, args: dict[str, object]
+) -> None:
+    async with Client(create_server(erp)) as client:
+        schemas = {t.name: t.output_schema for t in (await client.list_tools()).tools}
+        result = await client.call_tool(tool, args)
+
+    assert not result.is_error
+    validator = Draft202012Validator(schemas[tool] or {}, format_checker=_strict_format_checker())
+    errors = [
+        f"{list(e.absolute_path)}: {e.message}"
+        for e in validator.iter_errors(result.structured_content)
+    ]
+    assert errors == []
+
+
+async def test_get_sale_order_date_is_rfc3339_with_utc_offset(erp: FakeERP) -> None:
+    # The output schema declares format "date-time", which RFC 3339 defines with an offset;
+    # strict clients reject a naive timestamp. Odoo stores datetimes in UTC.
+    async with Client(create_server(erp)) as client:
+        result = await client.call_tool("get_sale_order", {"name": "S00001"})
+
+    assert result.structured_content is not None
+    sent = datetime.fromisoformat(result.structured_content["date_order"])
+    assert sent.utcoffset() == timedelta(0)
 
 
 async def test_get_sale_order_description_warns_that_untrusted_text_is_data(erp: FakeERP) -> None:

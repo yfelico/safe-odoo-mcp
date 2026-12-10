@@ -1,9 +1,8 @@
 """get_sale_order: header and product lines of one sales order. Read-only."""
 
-from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from safe_odoo_mcp.domain.models import ERPNotFoundError
 from safe_odoo_mcp.domain.ports import ERPGateway
@@ -53,7 +52,7 @@ class GetSaleOrderOutput(BaseModel):
     name: str
     partner_id: int
     partner_name: str
-    date_order: datetime
+    date_order: AwareDatetime
     state: str
     amount_untaxed: float
     amount_total: float

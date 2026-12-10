@@ -3,7 +3,7 @@
 import html
 import logging
 from collections.abc import Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Self, cast
 
 import httpx
@@ -599,7 +599,9 @@ def _date(row: Record, key: str) -> date:
 
 
 def _datetime(row: Record, key: str) -> datetime:
+    # Odoo stores and sends datetimes in UTC without an offset.
     try:
-        return datetime.strptime(_str(row, key), ODOO_DATETIME_FORMAT)  # noqa: DTZ007
+        naive = datetime.strptime(_str(row, key), ODOO_DATETIME_FORMAT)  # noqa: DTZ007
+        return naive.replace(tzinfo=UTC)
     except ValueError as err:
         raise ERPError(f"Expected a datetime in field {key!r}") from err

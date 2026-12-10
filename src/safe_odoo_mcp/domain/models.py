@@ -92,7 +92,7 @@ class SaleOrderDetail:
     name: str
     partner_id: int
     partner_name: str
-    date_order: datetime
+    date_order: datetime  # timezone-aware, in UTC
     state: str
     amount_untaxed: float
     amount_total: float

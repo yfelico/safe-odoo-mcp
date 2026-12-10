@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
@@ -433,7 +433,7 @@ def test_get_sale_order_reads_header_and_product_lines() -> None:
         "sale",
         4350.0,
     )
-    assert order.date_order == datetime(2026, 11, 25, 16, 8, 30)
+    assert order.date_order == datetime(2026, 11, 25, 16, 8, 30, tzinfo=UTC)
     assert [
         (line.product_id, line.description, line.quantity, line.subtotal) for line in order.lines
     ] == [(38, "Screens\nNoise-reducing", 10.0, 2950.0)]

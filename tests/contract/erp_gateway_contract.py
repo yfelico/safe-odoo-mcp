@@ -6,7 +6,7 @@ and against the real Odoo demo database (integration). Subclasses provide a
 """
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -180,6 +180,12 @@ class ERPGatewayContract:
         assert order.name == self.order_name
         assert order.lines
         assert sum(line.subtotal for line in order.lines) == pytest.approx(order.amount_untaxed)
+
+    def test_get_sale_order_date_is_timezone_aware_utc(self, gateway: ERPGateway) -> None:
+        order = gateway.get_sale_order(self.order_name)
+
+        assert order is not None
+        assert order.date_order.utcoffset() == timedelta(0)
 
     def test_get_sale_order_ignores_case(self, gateway: ERPGateway) -> None:
         order = gateway.get_sale_order(self.order_name.lower())
