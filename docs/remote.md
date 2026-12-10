@@ -13,16 +13,19 @@ uv run safe-odoo-mcp master-key | tr -d '\r\n' > docker/secrets/master.key
 chmod 644 docker/secrets/master.key        # the container runs as a non-root user
 
 # 2. Start the server and the TLS proxy (Odoo 19 must be running for the local demo).
-docker compose -f docker/docker-compose.yml --profile odoo19 --profile remote up -d --build
+docker compose --env-file .env -f docker/docker-compose.yml --profile odoo19 --profile remote up -d --build
 
 # 3. Create one token per person. The Odoo key is typed hidden; the token is shown once.
-docker compose -f docker/docker-compose.yml --profile remote run --rm mcp \
+docker compose --env-file .env -f docker/docker-compose.yml --profile remote run --rm mcp \
   token create --user alice --scopes read
-docker compose -f docker/docker-compose.yml --profile remote run --rm mcp token list
-docker compose -f docker/docker-compose.yml --profile remote run --rm mcp token revoke <id>
+docker compose --env-file .env -f docker/docker-compose.yml --profile remote run --rm mcp token list
+docker compose --env-file .env -f docker/docker-compose.yml --profile remote run --rm mcp token revoke <id>
 ```
 
 The endpoint is `https://localhost:8443/mcp` (`MCP_HTTPS_PORT` to change the port).
+
+The variables below are read from `.env`, which every command above passes with `--env-file .env`;
+without it Compose falls back to the defaults.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
