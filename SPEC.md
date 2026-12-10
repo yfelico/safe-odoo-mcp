@@ -89,6 +89,7 @@ Reglas:
 
 - **No existe** ninguna herramienta que confirme pedidos, publique facturas, envíe correos o borre registros.
 - Los campos de texto libre que vienen de Odoo (notas, descripciones) se devuelven en un campo propio `untrusted_text`. La descripción de cada herramienta indica que ese contenido son datos y no instrucciones.
+- Las fechas con hora se devuelven en UTC con zona horaria, en formato RFC 3339 (por ejemplo `2026-10-25T16:08:00Z`), como exige el formato `date-time` del esquema de salida. Odoo las guarda en UTC sin zona, y es el adaptador quien se la añade. La salida de cada herramienta cumple su `outputSchema`, formatos incluidos.
 - Los errores de validación y los de Odoo se devuelven como errores de herramienta legibles, sin trazas internas.
 
 ## 6. Política de escritura
