@@ -5,13 +5,14 @@ Requires ``docker compose --profile odoo19 up -d`` and ``./docker/init_odoo.sh``
 """
 
 import uuid
+from collections.abc import Iterator, Sequence
 from datetime import date, timedelta
 
 import pytest
 
 from safe_odoo_mcp.adapters.odoo_json2 import OdooJson2Gateway
 from safe_odoo_mcp.config import Settings
-from safe_odoo_mcp.domain.models import ERPAuthenticationError, QuotationLine
+from safe_odoo_mcp.domain.models import DraftQuotation, ERPAuthenticationError, QuotationLine
 from tests.contract.erp_gateway_contract import ERPGatewayContract
 
 pytestmark = pytest.mark.integration
@@ -21,9 +22,42 @@ _TODAY = date.today()
 DEMO_PERIOD = (_TODAY - timedelta(days=730), _TODAY + timedelta(days=30))
 
 
+class _DraftCleaningGateway(OdooJson2Gateway):
+    """Remembers the drafts it creates so the tests can leave the demo database as they found it."""
+
+    def __init__(self, *, url: str, db: str, api_key: str, timeout: float) -> None:
+        super().__init__(url=url, db=db, api_key=api_key, timeout=timeout)
+        self._created: list[int] = []
+
+    def create_draft_quotation(
+        self,
+        partner_id: int,
+        lines: Sequence[QuotationLine],
+        idempotency_key: str,
+        attribution: str,
+    ) -> DraftQuotation:
+        quotation = super().create_draft_quotation(partner_id, lines, idempotency_key, attribution)
+        if quotation.created:
+            self._created.append(quotation.id)
+        return quotation
+
+    def cancel_created_drafts(self) -> None:
+        # The test user cannot delete orders. Clearing the origin frees the idempotency key,
+        # which a cancelled order would otherwise keep answering to.
+        if not self._created:
+            return
+        ids, self._created = self._created, []
+        self._call("sale.order", "action_cancel", ids=ids)
+        self._call("sale.order", "write", ids=ids, vals={"origin": False})
+
+
 @pytest.fixture(scope="module")
-def odoo() -> OdooJson2Gateway:
-    return OdooJson2Gateway.from_settings(Settings())
+def odoo() -> Iterator[_DraftCleaningGateway]:
+    gateway = _DraftCleaningGateway.from_settings(Settings())
+    try:
+        yield gateway
+    finally:
+        gateway.cancel_created_drafts()
 
 
 class TestOdooContract(ERPGatewayContract):
@@ -87,3 +121,22 @@ def test_draft_quotation_has_the_key_in_origin_and_a_note_in_the_chatter(
         fields=["body", "message_type"],
     )
     assert any("Creado vía MCP por Test desde pytest" in str(n["body"]) for n in notes)  # type: ignore[index]
+
+
+def test_drafts_created_by_the_tests_are_cancelled_and_lose_their_key(
+    odoo: _DraftCleaningGateway,
+) -> None:
+    key = f"integration-{uuid.uuid4().hex}"
+    partner = odoo.search_partners("azure interior", limit=1)[0]
+    product = odoo.search_products("furn_7777", limit=1)[0]
+    quotation = odoo.create_draft_quotation(
+        partner.id, [QuotationLine(product.id, 1.0)], key, "Creado vía MCP por Test desde pytest"
+    )
+
+    odoo.cancel_created_drafts()
+
+    order = odoo._call(
+        "sale.order", "search_read", domain=[["id", "=", quotation.id]], fields=["origin", "state"]
+    )
+    assert order == [{"id": quotation.id, "origin": False, "state": "cancel"}]
+    assert odoo.find_quotation_by_key(key) is None
