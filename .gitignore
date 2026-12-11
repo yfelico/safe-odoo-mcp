@@ -19,3 +19,6 @@ tests/evals/reports/
 # Token store of the remote transport
 data/
 docker/secrets/
+
+# Editor settings
+.vscode/
