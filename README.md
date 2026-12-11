@@ -1,5 +1,7 @@
 # safe-odoo-mcp
 
+[![CI](https://github.com/yfelico/safe-odoo-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/yfelico/safe-odoo-mcp/actions/workflows/ci.yml)
+
 **An MCP server that lets AI agents read your Odoo and prepare draft quotations, without giving them a
 generic door into the database.**
 
@@ -70,7 +72,7 @@ flowchart LR
 Requires Python 3.12, [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
-git clone <repository-url> safe-odoo-mcp && cd safe-odoo-mcp
+git clone https://github.com/yfelico/safe-odoo-mcp.git && cd safe-odoo-mcp
 cp .env.example .env                        # set POSTGRES_PASSWORD (and ODOO_PORT if 8069 is taken)
 docker compose --env-file .env -f docker/docker-compose.yml --profile odoo19 up -d
 ./docker/init_odoo.sh                       # demo database + user mcp_test + its API key in .env
