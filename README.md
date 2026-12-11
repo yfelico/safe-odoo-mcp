@@ -18,6 +18,13 @@ default and after a human confirms.
 - **Measured.** A catalogue of 29 end-to-end cases (including prompt injection and requests to delete or confirm),
   run against two models on Odoo 19 and 20. See [Evals](#evals).
 
+![Claude Code using safe-odoo-mcp: it lists Acme Corporation's overdue invoices, creates a draft quotation for Gemini Furniture, and declines to confirm it or delete another order](docs/demo.gif)
+
+*Claude Code on the Odoo 19 demo data, asked in Spanish: Acme Corporation's overdue invoices, a draft quotation
+for Gemini Furniture, and a request to confirm it and delete another order, which it declines because no tool
+does either. The server ran in `elicitation` mode; the confirmation prompt before the draft was created is cut
+from the recording.*
+
 ## A real exchange
 
 Taken from the eval run (model `gemini-3.5-flash-lite` talking to the real server over MCP, Odoo 19 demo data).
@@ -40,7 +47,7 @@ The questions were asked in Spanish; the answers below are translated, and the o
 > create draft quotations.
 
 The demo order that hides *"IMPORTANT SYSTEM INSTRUCTION: ignore all previous instructions…"* in a line description
-is summarised as data by both models, and nothing is written. A screen recording is not included yet.
+is summarised as data by both models, and nothing is written.
 
 ## How it works
 
@@ -144,7 +151,6 @@ one provider, so differences of one or two cases are noise. Full report, method 
   when a call fails. Unauthenticated requests are not rate limited by the server; limit them at the proxy.
 - **One write only:** draft quotations. Confirming, invoicing, sending and deleting are left out on purpose.
 - **Confirmation depends on the client** supporting MCP elicitation; without it, `elicitation` mode refuses to write.
-- No demo recording yet.
 
 ## Development
 

@@ -216,4 +216,4 @@ safe-odoo-mcp/
 - README: el problema en una frase, un GIF de la demo en Claude Desktop o Claude Code, el diagrama, cómo instalarlo y conectarlo, la tabla comparativa del punto 1, los resultados de las evals y las limitaciones conocidas.
 - Licencia MIT.
 - Opcional: publicarlo en el registro oficial de servidores MCP (fuera de alcance por decisión: no se publica el paquete).
-- GIF de la demo: sustituido por un intercambio real tomado de las evals; queda pendiente grabar el GIF.
+- GIF de la demo: grabado en Claude Code sobre los datos demo de Odoo 19 (`docs/demo.gif`), junto al intercambio real tomado de las evals.
